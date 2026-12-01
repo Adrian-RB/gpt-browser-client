@@ -15,6 +15,7 @@ final class DiagnosticEvent {
         DOWNLOAD_FAILED("GV-DOWNLOAD", "Download failed", "The file was not confirmed saved.", "Check storage access before retrying."),
         PERMISSION_DENIED("GV-PERMISSION", "Permission not granted", "The requested access was not granted.", "Use a supported browser action or review permissions."),
         COPY_FAILED("GV-COPY", "Copy failed", "The clipboard operation did not complete.", "Select the visible report manually."),
+        EXPORT_FAILED("GV-EXPORT", "Export failed", "The report was not confirmed saved; a partial file may remain.", "Choose a new destination and retry explicitly."),
         HISTORY_FAILED("GV-HISTORY", "Diagnostic storage unavailable", "The diagnostic record could not be retained.", "Copy the visible report before closing.")
         ;
         final String code, title, actual, recovery;
@@ -25,12 +26,38 @@ final class DiagnosticEvent {
     final Kind kind;
     final String id = UUID.randomUUID().toString();
     final Instant time = Instant.now();
-    DiagnosticEvent(Kind kind) { this.kind = kind; }
+    final Integer engineCode,engineCategory;
+    DiagnosticEvent(Kind kind) { this(kind,null,null); }
+    DiagnosticEvent(Kind kind,Integer engineCode,Integer engineCategory) {
+        this.kind=kind;this.engineCode=engineCode;this.engineCategory=engineCategory;
+    }
+    String severity() {
+        switch(kind) {
+            case PROCESS_FAILED: case INIT_FAILED: return "Critical";
+            case UNSAFE_NAVIGATION: case PERMISSION_DENIED: case POPUP_LIMIT: return "Warning";
+            default: return "Error";
+        }
+    }
+    String component() {
+        switch(kind) {
+            case PICKER_FAILED: case DOWNLOAD_FAILED: case PERMISSION_DENIED: return "Files and permissions";
+            case COPY_FAILED: case EXPORT_FAILED: case HISTORY_FAILED: return "Diagnostics";
+            default: return "Browser";
+        }
+    }
+    private static String safeVersion(String value) {
+        return value!=null && value.matches("[0-9A-Za-z.\\-]{1,64}") ? value : "Unavailable";
+    }
+    private static String safeRevision(String value) {
+        return value!=null && value.matches("[0-9a-f]{40}") ? value : "Unavailable";
+    }
     String report(String version, String revision, String engine) {
-        return "GPT Browser Client diagnostic\nVersion: "+version+"\nSource: "+revision+
-            "\nGeckoView: "+engine+"\nEvent: "+id+"\nUTC: "+time+"\nCode: "+kind.code+
-            "\nOperation: "+kind.title+"\nExpected: requested operation completes safely."+
+        return "GPT Browser Client diagnostic\nVersion: "+safeVersion(version)+"\nSource: "+safeRevision(revision)+
+            "\nGeckoView: "+safeVersion(engine)+"\nEvent: "+id+"\nUTC: "+time+"\nCode: "+kind.code+
+            "\nSeverity: "+severity()+"\nComponent: "+component()+"\nOperation: "+kind.title+"\nExpected: requested operation completes safely."+
             "\nActual: "+kind.actual+"\nLocal/remote state: unknown unless explicitly confirmed."+
+            "\nEngine error code: "+(engineCode==null?"Unavailable":engineCode)+
+            "\nEngine error category: "+(engineCategory==null?"Unavailable":engineCategory)+
             "\nRecovery: "+kind.recovery+"\nPrivacy: raw provider messages, URLs, credentials, and page contents omitted.";
     }
 }

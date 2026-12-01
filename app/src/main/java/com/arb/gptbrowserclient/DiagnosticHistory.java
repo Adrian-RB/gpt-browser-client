@@ -16,22 +16,24 @@ final class DiagnosticHistory {
     private final File directory;
     private String fallback = "";
     DiagnosticHistory(Context context) { directory = new File(context.getNoBackupFilesDir(), "diagnostics"); }
-    synchronized void record(DiagnosticEvent.Kind kind) {
-        DiagnosticEvent event = new DiagnosticEvent(kind);
+    synchronized boolean record(DiagnosticEvent.Kind kind) { return record(new DiagnosticEvent(kind)); }
+    synchronized boolean record(DiagnosticEvent event) {
         String text = event.report(BuildConfig.VERSION_NAME, BuildConfig.SOURCE_REVISION, BuildConfig.GECKO_VERSION);
         fallback = text;
         AtomicFile target = null;
         FileOutputStream stream = null;
         try {
-            if (!directory.isDirectory() && !directory.mkdirs()) return;
+            if (!directory.isDirectory() && !directory.mkdirs()) return false;
             target = new AtomicFile(new File(directory, event.id + ".txt"));
             stream = target.startWrite();
             stream.write(text.getBytes(StandardCharsets.UTF_8));
             target.finishWrite(stream);
             prune();
+            return true;
         } catch (Exception ignored) {
             if (target != null && stream != null) target.failWrite(stream);
             // Do not recursively log storage failures or disclose paths.
+            return false;
         }
     }
     private File[] records() {
@@ -50,6 +52,25 @@ final class DiagnosticHistory {
                 long size=f.length(); if(f.delete()){ remaining--;total-=size; }
             }
         }
+    }
+    synchronized java.util.List<String> reports() {
+        prune();
+        java.util.ArrayList<String> result=new java.util.ArrayList<>();
+        File[] files=records();
+        for(int i=files.length-1;i>=0;i--){
+            try {
+                if(files[i].length()>MAX_BYTES)continue;
+                result.add(new String(Files.readAllBytes(files[i].toPath()),StandardCharsets.UTF_8));
+            }catch(Exception ignored){}
+        }
+        if(!fallback.isEmpty()&&!result.contains(fallback))result.add(0,fallback);
+        return result;
+    }
+    synchronized boolean clear() {
+        boolean success=true;
+        for(File f:records())if(!f.delete())success=false;
+        fallback="";
+        return success;
     }
     synchronized String latest() {
         prune();

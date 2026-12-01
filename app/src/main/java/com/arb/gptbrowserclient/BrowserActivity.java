@@ -23,6 +23,7 @@ public final class BrowserActivity extends Activity {
     private Button back,forward,stop,popup;
     private DiagnosticHistory history;
     private BrowserFiles files;
+    private DiagnosticScreen diagnosticScreen;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -33,6 +34,7 @@ public final class BrowserActivity extends Activity {
         forward=findViewById(R.id.forward);stop=findViewById(R.id.stop);
         popup=findViewById(R.id.close_popup);
         history=new DiagnosticHistory(this);
+        diagnosticScreen=new DiagnosticScreen(this,history,this::report);
         files=new BrowserFiles(this,this::report,()->status.setText("File saved"));
         back.setOnClickListener(v->{if(active!=null)active.goBack();});
         forward.setOnClickListener(v->{if(active!=null)active.goForward();});
@@ -68,6 +70,11 @@ public final class BrowserActivity extends Activity {
             }
             @Override public void onLocationChange(GeckoSession s,String url,List<GeckoSession.PermissionDelegate.ContentPermission> perms,Boolean gesture){
                 if(s==active){String host=BrowserPolicy.host(url);hostname.setText(host.isEmpty()?getString(R.string.host_unknown):host);}
+            }
+            @Override public GeckoResult<String> onLoadError(GeckoSession s,String uri,org.mozilla.geckoview.WebRequestError error){
+                boolean stored=history.record(new DiagnosticEvent(DiagnosticEvent.Kind.PAGE_FAILED,error.code,error.category));
+                if(s==active)status.setText(stored?R.string.failed:R.string.failed);
+                return null; // Preserve Gecko's standard security/error page.
             }
             @Override public void onCanGoBack(GeckoSession s,boolean can){if(s==active)back.setEnabled(can);}
             @Override public void onCanGoForward(GeckoSession s,boolean can){if(s==active)forward.setEnabled(can);}
@@ -125,28 +132,15 @@ public final class BrowserActivity extends Activity {
             view.releaseSession();active=null;BrowserSessions.closePopup();attach(BrowserSessions.primary(this));
         }
     }
-    private void report(DiagnosticEvent.Kind kind){history.record(kind);status.setText(kind.title+" — "+kind.recovery);}
-    private void showReport(){
-        String latest=history.latest();
-        String text="Version: "+BuildConfig.VERSION_NAME+"\nSource: "+BuildConfig.SOURCE_REVISION+
-            "\nGeckoView: "+BuildConfig.GECKO_VERSION+"\n\n"+(latest.isEmpty()?getString(R.string.no_reports):latest);
-        TextView content=new TextView(this);content.setText(text);content.setTextIsSelectable(true);content.setPadding(20,20,20,20);
-        android.widget.ScrollView scroll=new android.widget.ScrollView(this);scroll.addView(content);
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(R.string.diagnostics).setView(scroll)
-            .setPositiveButton(R.string.copy_report,null).setNegativeButton(R.string.close,null).create();
-        dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
-            try{ClipboardManager clipboard=getSystemService(ClipboardManager.class);
-                clipboard.setPrimaryClip(ClipData.newPlainText("Diagnostic report",text));
-                status.setText(R.string.copied);
-            }catch(RuntimeException ex){report(DiagnosticEvent.Kind.COPY_FAILED);status.setText(R.string.copy_failed);}
-        }));
-        dialog.show();
-    }
+    private void report(DiagnosticEvent.Kind kind){boolean stored=history.record(kind);status.setText(kind.title+" — "+kind.recovery+(stored?"":" Diagnostic history could not be saved; open Diagnostics to copy the in-memory report."));}
+    private void showReport(){diagnosticScreen.show();}
     @Override protected void onActivityResult(int requestCode,int resultCode,android.content.Intent data){
         super.onActivityResult(requestCode,resultCode,data);
+        if(diagnosticScreen!=null&&diagnosticScreen.result(requestCode,resultCode,data))return;
         if(files!=null)files.result(requestCode,resultCode,data);
     }
     @Override protected void onDestroy(){
+        if(diagnosticScreen!=null)diagnosticScreen.close();
         if(files!=null)files.close();
         BrowserSessions.clearDelegates();
         if(active!=null){view.releaseSession();active=null;}
