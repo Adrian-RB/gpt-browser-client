@@ -1,27 +1,28 @@
-# Codebase map — candidate branch
+# Codebase map — v0.0.1 correction
 
-The default branch remains documentation-only. This candidate contains the following unverified source paths.
+Application source is isolated; main has docs and authorized manual verification definitions.
 
 | Path | Responsibility |
 |---|---|
-| ../AGENTS.md | Authority and adopted standards entrypoint |
-| ../VERSION | Documentation milestone; not promoted |
-| ../settings.gradle, ../build.gradle, ../gradle.properties | Provisional build configuration |
-| ../app/build.gradle | Android identity, ABI flavors, Gecko dependency, build provenance |
-| ../app/src/main/AndroidManifest.xml | App identity, permission, lifecycle entrypoints |
-| ../app/src/main/java/com/arb/gptbrowserclient/BrowserApplication.java | Process-scoped diagnostics and crash marker |
-| ../app/src/main/java/com/arb/gptbrowserclient/BrowserActivity.java | Browser controls and Gecko delegates |
-| ../app/src/main/java/com/arb/gptbrowserclient/BrowserSessions.java | Runtime and primary/temporary sessions |
-| ../app/src/main/java/com/arb/gptbrowserclient/BrowserPolicy.java | Navigation decision rules |
-| ../app/src/main/java/com/arb/gptbrowserclient/BrowserPrompts.java | Website prompts and explicit confirmation |
-| ../app/src/main/java/com/arb/gptbrowserclient/BrowserFiles.java | User-selected files and downloads |
-| ../app/src/main/java/com/arb/gptbrowserclient/DiagnosticEvent.java | Typed diagnostic event and report |
-| ../app/src/main/java/com/arb/gptbrowserclient/DiagnosticHistory.java | Private bounded history |
-| ../app/src/main/java/com/arb/gptbrowserclient/DiagnosticScreen.java | History UI, selection, copy and export |
-| ../app/src/main/res/ | XML layout and strings |
-| ../app/src/test/ | Initial unit tests (not executed) |
-| ../.github/workflows/developer-preflight.yml | Draft manual host-only verification workflow (not active) |
-| design/V0.0.1_GECKOVIEW_FEASIBILITY.md | Approved requirements |
-| implementation/V0.0.1_CANDIDATE.md | Candidate traceability and blockers |
-
-No completed verification or production release is implied by this inventory.
+| ../AGENTS.md | Entry and exact adoption |
+| ../app/build.gradle | Package/ABI/SDK/engine/build identity |
+| ../gradle/verification-metadata.xml | Durable strictly verified dependency manifest |
+| ../app/src/main/AndroidManifest.xml | App/launcher, permission, backup and Activity configuration |
+| ../app/src/main/java/com/arb/gptbrowserclient/BrowserApplication.java | Process diagnostics, best-effort crash-time record |
+| ../app/src/main/java/com/arb/gptbrowserclient/BrowserActivity.java | Native controls, engine delegates, exact occurrence presentation |
+| ../app/src/main/java/com/arb/gptbrowserclient/BrowserSessions.java | Gecko runtime, Activity ownership, primary/popup sessions |
+| ../app/src/main/java/com/arb/gptbrowserclient/BrowserState.java | Session-specific navigation/loading/security state |
+| ../app/src/main/java/com/arb/gptbrowserclient/BrowserPolicy.java | Navigation decisions |
+| ../app/src/main/java/com/arb/gptbrowserclient/BrowserPrompts.java | Website prompts and external handoff |
+| ../app/src/main/java/com/arb/gptbrowserclient/BrowserFiles.java | Owner file selection, transfer, failure capture |
+| ../app/src/main/java/com/arb/gptbrowserclient/FileTransfer.java | Safe metadata and stream transfer |
+| ../app/src/main/java/com/arb/gptbrowserclient/DiagnosticEvent.java | Stable categories and allowlisted evidence |
+| ../app/src/main/java/com/arb/gptbrowserclient/DiagnosticReport.java | Typed fields and readable projection/validated codec |
+| ../app/src/main/java/com/arb/gptbrowserclient/DiagnosticHistory.java | App-scope reporting and operation history |
+| ../app/src/main/java/com/arb/gptbrowserclient/DiagnosticStore.java | Atomic bounded validated persistence |
+| ../app/src/main/java/com/arb/gptbrowserclient/DiagnosticRetention.java | Age/count/byte boundaries |
+| ../app/src/main/java/com/arb/gptbrowserclient/DiagnosticScreen.java | History/filter/frequency/selection/copy/export |
+| ../app/src/main/res/ | Layout, native resources, icon, backup exclusions |
+| ../app/src/test/ | Synthetic Java tests; exact corrected run pending |
+| implementation/V0.0.1_CANDIDATE.md | Current scope/traceability |
+| implementation/VERIFICATION_ROUTE.md | Prior verification and current route |

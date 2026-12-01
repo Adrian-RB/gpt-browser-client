@@ -1,16 +1,16 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical">
+    android:id="@+id/browser_root" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical">
     <TextView android:id="@+id/hostname" android:layout_width="match_parent" android:layout_height="wrap_content"
         android:padding="8dp" android:text="@string/host_unknown" android:textIsSelectable="true" />
     <HorizontalScrollView android:layout_width="match_parent" android:layout_height="wrap_content" android:fillViewport="true">
         <LinearLayout style="?android:attr/buttonBarStyle" android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal">
-            <Button style="?android:attr/buttonBarButtonStyle" android:id="@+id/back" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/back" android:enabled="false"/>
-            <Button style="?android:attr/buttonBarButtonStyle" android:id="@+id/forward" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/forward" android:enabled="false"/>
-            <Button style="?android:attr/buttonBarButtonStyle" android:id="@+id/home" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/home"/>
-            <Button style="?android:attr/buttonBarButtonStyle" android:id="@+id/reload" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/reload"/>
-            <Button style="?android:attr/buttonBarButtonStyle" android:id="@+id/stop" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/stop" android:enabled="false"/>
-            <Button style="?android:attr/buttonBarButtonStyle" android:id="@+id/diagnostics" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/diagnostics"/>
-            <Button style="?android:attr/buttonBarButtonStyle" android:id="@+id/close_popup" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/close_popup" android:visibility="gone"/>
+            <Button android:minHeight="48dp" style="?android:attr/buttonBarButtonStyle" android:id="@+id/back" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/back" android:enabled="false"/>
+            <Button android:minHeight="48dp" style="?android:attr/buttonBarButtonStyle" android:id="@+id/forward" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/forward" android:enabled="false"/>
+            <Button android:minHeight="48dp" style="?android:attr/buttonBarButtonStyle" android:id="@+id/home" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/home"/>
+            <Button android:minHeight="48dp" style="?android:attr/buttonBarButtonStyle" android:id="@+id/reload" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/reload"/>
+            <Button android:minHeight="48dp" style="?android:attr/buttonBarButtonStyle" android:id="@+id/stop" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/stop" android:enabled="false"/>
+            <Button android:minHeight="48dp" style="?android:attr/buttonBarButtonStyle" android:id="@+id/diagnostics" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/diagnostics"/>
+            <Button android:minHeight="48dp" style="?android:attr/buttonBarButtonStyle" android:id="@+id/close_popup" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/close_popup" android:visibility="gone"/>
         </LinearLayout>
     </HorizontalScrollView>
     <TextView android:id="@+id/status" android:layout_width="match_parent" android:layout_height="wrap_content"
@@ -22,9 +22,11 @@
             android:accessibilityLiveRegion="polite" android:textIsSelectable="true" />
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
             style="?android:attr/buttonBarStyle" android:orientation="horizontal">
-            <Button style="?android:attr/buttonBarButtonStyle" android:id="@+id/copy_error" android:text="@string/copy_error"
+            <Button android:minHeight="48dp" style="?android:attr/buttonBarButtonStyle" android:id="@+id/copy_error" android:text="@string/copy_error"
                 android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" />
-            <Button style="?android:attr/buttonBarButtonStyle" android:id="@+id/dismiss_error" android:text="@string/dismiss_error"
+            <Button android:minHeight="48dp" style="?android:attr/buttonBarButtonStyle" android:id="@+id/error_details"
+                android:text="@string/technical_details" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" />
+            <Button android:minHeight="48dp" style="?android:attr/buttonBarButtonStyle" android:id="@+id/dismiss_error" android:text="@string/dismiss_error"
                 android:layout_width="wrap_content" android:layout_height="wrap_content" />
         </LinearLayout>
     </LinearLayout>

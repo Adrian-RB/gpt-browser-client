@@ -2,7 +2,9 @@ package com.arb.gptbrowserclient;
 
 import android.app.Activity;
 import android.os.Bundle;
+import android.os.Build;
 import android.view.View;
+import android.view.WindowInsets;
 import android.widget.Button;
 import android.widget.ProgressBar;
 import android.widget.TextView;
@@ -13,173 +15,197 @@ import org.mozilla.geckoview.GeckoView;
 import java.util.List;
 
 public final class BrowserActivity extends Activity {
-    private GeckoView view;
-    private GeckoSession active;
-    private TextView hostname,status,errorMessage;
-    private View errorNotice;
-    private ProgressBar progress;
-    private Button back,forward,stop,popup;
-    private DiagnosticHistory history;
-    private BrowserFiles files;
-    private DiagnosticScreen diagnosticScreen;
-    private BrowserPrompts browserPrompts;
-    private final java.util.Set<GeckoSession> reportedLoadErrors = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+    private GeckoView view;private GeckoSession active;
+    private TextView hostname,status,errorMessage;private View errorNotice;private ProgressBar progress;
+    private Button back,forward,stop,popup;private DiagnosticHistory history;private BrowserFiles files;
+    private DiagnosticScreen diagnosticScreen;private BrowserPrompts browserPrompts;
+    private String displayedReport;private boolean detached;
+    private final java.util.Set<GeckoSession> reportedLoadErrors=java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
 
-    @Override public void onCreate(Bundle state) {
-        super.onCreate(state);
-        setContentView(R.layout.activity_browser);
-        view=findViewById(R.id.gecko);
-        hostname=findViewById(R.id.hostname);status=findViewById(R.id.status);
-        progress=findViewById(R.id.progress);back=findViewById(R.id.back);
-        forward=findViewById(R.id.forward);stop=findViewById(R.id.stop);
-        popup=findViewById(R.id.close_popup);
-        history=((BrowserApplication)getApplication()).diagnostics();
-        errorNotice=findViewById(R.id.error_notice);
-        errorMessage=findViewById(R.id.error_message);
-        history.note(DiagnosticEvent.Operation.APP_OPEN);
+    @Override public void onCreate(Bundle state){
+        super.onCreate(state);setContentView(R.layout.activity_browser);
+        if(Build.VERSION.SDK_INT>=30){
+            getWindow().setDecorFitsSystemWindows(false);
+            View root=findViewById(R.id.browser_root);
+            root.setOnApplyWindowInsetsListener((v,insets)->{
+                android.graphics.Insets i=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout()|WindowInsets.Type.ime());
+                v.setPadding(i.left,i.top,i.right,i.bottom);return insets;
+            });
+            root.requestApplyInsets();
+        }
+        view=findViewById(R.id.gecko);hostname=findViewById(R.id.hostname);status=findViewById(R.id.status);
+        progress=findViewById(R.id.progress);back=findViewById(R.id.back);forward=findViewById(R.id.forward);
+        stop=findViewById(R.id.stop);popup=findViewById(R.id.close_popup);
+        errorNotice=findViewById(R.id.error_notice);errorMessage=findViewById(R.id.error_message);
+        history=((BrowserApplication)getApplication()).diagnostics();history.note(DiagnosticEvent.Operation.APP_OPEN);
         diagnosticScreen=new DiagnosticScreen(this,history,this::report);
-        files=new BrowserFiles(this,this::report,()->{history.note(DiagnosticEvent.Operation.FILE_OPERATION_COMPLETED);status.setText(R.string.file_saved);});
-        browserPrompts=new BrowserPrompts(this,files);
-        back.setOnClickListener(v->{if(active!=null)active.goBack();});
-        forward.setOnClickListener(v->{if(active!=null)active.goForward();});
+        files=new BrowserFiles(this,history,this::report,this::presentReport,()->status.setText(R.string.file_saved));
+        browserPrompts=new BrowserPrompts(this,files,this::report);
+        back.setOnClickListener(v->navigate(()->active.goBack()));
+        forward.setOnClickListener(v->navigate(()->active.goForward()));
         findViewById(R.id.home).setOnClickListener(v->recoverOrNavigate(true));
         findViewById(R.id.reload).setOnClickListener(v->recoverOrNavigate(false));
-        stop.setOnClickListener(v->{if(active!=null)active.stop();});
+        stop.setOnClickListener(v->navigate(()->active.stop()));
         popup.setOnClickListener(v->closePopup());
-        findViewById(R.id.diagnostics).setOnClickListener(v->showReport());
-        findViewById(R.id.copy_error).setOnClickListener(v->diagnosticScreen.copyLatest());
+        findViewById(R.id.diagnostics).setOnClickListener(v->diagnosticScreen.show());
+        findViewById(R.id.copy_error).setOnClickListener(v->diagnosticScreen.copyOccurrence(displayedReport));
+        findViewById(R.id.error_details).setOnClickListener(v->diagnosticScreen.preview(displayedReport));
         findViewById(R.id.dismiss_error).setOnClickListener(v->errorNotice.setVisibility(View.GONE));
-        try {
-            // Rebind the primary session too when restoring an active temporary window.
-            GeckoSession primary=BrowserSessions.primary(this);
-            GeckoSession selected=BrowserSessions.active(this);
+        try{
+            BrowserSessions.claim(this);
+            GeckoSession primary=BrowserSessions.primary(this),selected=BrowserSessions.active(this);
             if(selected!=primary)bind(primary);
             attach(selected);
-        }
-        catch(RuntimeException ex) { report(DiagnosticEvent.Kind.INIT_FAILED); }
+        }catch(RuntimeException failure){report(DiagnosticEvent.failure(DiagnosticEvent.Kind.INIT_FAILED,failure));}
     }
-    private void attach(GeckoSession session) {
-        if(active!=null) view.releaseSession();
-        active=session;
-        back.setEnabled(false);forward.setEnabled(false);
-        bind(session);
-        view.setSession(session);
-        popup.setVisibility(BrowserSessions.isPopup(session)?View.VISIBLE:View.GONE);
+    private boolean live(){return !detached&&!isDestroyed()&&BrowserSessions.owns(this);}
+    private void navigate(Runnable action){
+        if(active==null||!active.isOpen()||BrowserSessions.state(active).crashed)return;
+        try{action.run();}catch(RuntimeException failure){report(DiagnosticEvent.failure(DiagnosticEvent.Kind.PAGE_FAILED,failure));}
+    }
+    private void attach(GeckoSession session){
+        if(!live())return;
+        if(active!=null){view.releaseSession();active=null;}
+        bind(session);view.setSession(session);active=session;render(session);
         if(BrowserSessions.consumeInitialLoad(session))session.loadUri(BrowserPolicy.HOME);
     }
-    private void bind(GeckoSession session) {
+    private void render(GeckoSession s){
+        if(s!=active||!live())return;
+        BrowserState b=BrowserSessions.state(s);
+        String host=b.hostname.isEmpty()?getString(R.string.host_unknown):b.hostname;
+        hostname.setText(getString(R.string.host_security,host,getString(b.security==1?R.string.transport_secure:b.security==2?R.string.transport_not_secure:R.string.transport_unknown)));
+        back.setEnabled(b.back&&!b.crashed);forward.setEnabled(b.forward&&!b.crashed);
+        stop.setEnabled(b.loading&&!b.crashed);progress.setVisibility(b.loading?View.VISIBLE:View.GONE);progress.setProgress(b.progress);
+        popup.setVisibility(BrowserSessions.isPopup(s)?View.VISIBLE:View.GONE);
+        status.setText(b.crashed?R.string.process_stopped:b.loading?R.string.loading:b.failed?R.string.failed:R.string.ready);
+    }
+    private void bind(GeckoSession session){
         session.setNavigationDelegate(new GeckoSession.NavigationDelegate(){
             @Override public GeckoResult<AllowOrDeny> onLoadRequest(GeckoSession s,LoadRequest request){
+                if(!live())return GeckoResult.deny();
                 history.note(DiagnosticEvent.Operation.NAVIGATION_REQUEST);
-                BrowserPolicy.Decision decision=BrowserPolicy.decide(request.uri);
-                if(decision==BrowserPolicy.Decision.ALLOW)return GeckoResult.fromValue(AllowOrDeny.ALLOW);
-                if(decision==BrowserPolicy.Decision.DENY){report(DiagnosticEvent.Kind.UNSAFE_NAVIGATION);return GeckoResult.fromValue(AllowOrDeny.DENY);}
+                BrowserPolicy.Decision d=BrowserPolicy.decide(request.uri);
+                if(d==BrowserPolicy.Decision.ALLOW)return GeckoResult.fromValue(AllowOrDeny.ALLOW);
+                if(d==BrowserPolicy.Decision.DENY){report(DiagnosticEvent.Kind.UNSAFE_NAVIGATION);return GeckoResult.deny();}
                 return browserPrompts.confirmExternal(request.uri,()->report(DiagnosticEvent.Kind.EXTERNAL_OPEN_FAILED));
-
             }
             @Override public void onLocationChange(GeckoSession s,String url,List<GeckoSession.PermissionDelegate.ContentPermission> perms,Boolean gesture){
-                history.note(DiagnosticEvent.Operation.LOCATION_COMMITTED);
-                if(s==active){String host=BrowserPolicy.host(url);hostname.setText(host.isEmpty()?getString(R.string.host_unknown):host);}
+                if(!live())return;history.note(DiagnosticEvent.Operation.LOCATION_COMMITTED);
+                BrowserSessions.state(s).hostname=BrowserPolicy.host(url);render(s);
             }
             @Override public GeckoResult<String> onLoadError(GeckoSession s,String uri,org.mozilla.geckoview.WebRequestError error){
-                reportedLoadErrors.add(s);
-                report(new DiagnosticEvent(DiagnosticEvent.Kind.PAGE_FAILED,error.code,error.category));
-                if(s==active)status.setText(R.string.failed);
-                return null; // Preserve Gecko's standard security/error page.
+                if(live()){reportedLoadErrors.add(s);BrowserSessions.state(s).stop(false);
+                    report(new DiagnosticEvent(DiagnosticEvent.Kind.PAGE_FAILED,error.code,error.category));render(s);}
+                return null; // Gecko's ordinary error page and certificate policy remain intact.
             }
-            @Override public void onCanGoBack(GeckoSession s,boolean can){if(s==active)back.setEnabled(can);}
-            @Override public void onCanGoForward(GeckoSession s,boolean can){if(s==active)forward.setEnabled(can);}
+            @Override public void onCanGoBack(GeckoSession s,boolean can){if(live()){BrowserSessions.state(s).back=can;render(s);}}
+            @Override public void onCanGoForward(GeckoSession s,boolean can){if(live()){BrowserSessions.state(s).forward=can;render(s);}}
             @Override public GeckoResult<GeckoSession> onNewSession(GeckoSession s,String uri){
-                history.note(DiagnosticEvent.Operation.POPUP_REQUESTED);
-                BrowserPolicy.Decision decision=BrowserPolicy.decide(uri);
-                if(decision==BrowserPolicy.Decision.DENY){report(DiagnosticEvent.Kind.UNSAFE_NAVIGATION);return GeckoResult.fromValue(null);}
-                if(decision==BrowserPolicy.Decision.CONFIRM)
-                    return browserPrompts.confirmExternal(uri,()->report(DiagnosticEvent.Kind.EXTERNAL_OPEN_FAILED)).map(ignored->(GeckoSession)null);
+                if(!live())return GeckoResult.fromValue(null);history.note(DiagnosticEvent.Operation.POPUP_REQUESTED);
+                BrowserPolicy.Decision d=BrowserPolicy.decide(uri);
+                if(d==BrowserPolicy.Decision.DENY){report(DiagnosticEvent.Kind.UNSAFE_NAVIGATION);return GeckoResult.fromValue(null);}
+                if(d==BrowserPolicy.Decision.CONFIRM)return browserPrompts.confirmExternal(uri,()->report(DiagnosticEvent.Kind.EXTERNAL_OPEN_FAILED)).map(ignored->(GeckoSession)null);
                 GeckoSession child=BrowserSessions.newPopup();
                 if(child==null){report(DiagnosticEvent.Kind.POPUP_LIMIT);return GeckoResult.fromValue(null);}
-                bind(child);
-                view.post(()->{if(!isFinishing()&&!isDestroyed()&&BrowserSessions.isPopup(child))attach(child);});
+                bind(child);view.post(()->{
+                    if(live()&&BrowserSessions.isPopup(child))try{attach(child);}
+                    catch(RuntimeException failure){report(DiagnosticEvent.failure(DiagnosticEvent.Kind.INIT_FAILED,failure));closePopup();}
+                });
                 return GeckoResult.fromValue(child);
             }
         });
         session.setProgressDelegate(new GeckoSession.ProgressDelegate(){
             @Override public void onPageStart(GeckoSession s,String url){
-                reportedLoadErrors.remove(s);
-                history.note(DiagnosticEvent.Operation.PAGE_STARTED);
-                if(s==active){status.setText(R.string.loading);progress.setVisibility(View.VISIBLE);progress.setProgress(0);stop.setEnabled(true);}
+                if(!live())return;reportedLoadErrors.remove(s);history.note(DiagnosticEvent.Operation.PAGE_STARTED);
+                BrowserSessions.state(s).start();render(s);
             }
-            @Override public void onProgressChange(GeckoSession s,int value){if(s==active)progress.setProgress(value);}
+            @Override public void onProgressChange(GeckoSession s,int value){if(live()){BrowserSessions.state(s).progress=Math.max(0,Math.min(100,value));render(s);}}
             @Override public void onPageStop(GeckoSession s,boolean success){
-                if(s==active){progress.setVisibility(View.GONE);stop.setEnabled(false);status.setText(success?R.string.ready:R.string.failed);}
+                if(!live())return;BrowserSessions.state(s).stop(success);render(s);
                 history.note(success?DiagnosticEvent.Operation.PAGE_SUCCEEDED:DiagnosticEvent.Operation.PAGE_FAILED);
-                boolean detailed=reportedLoadErrors.remove(s);
-                if(!success&&!detailed)report(DiagnosticEvent.Kind.PAGE_FAILED);
+                if(!success&&!reportedLoadErrors.remove(s))report(DiagnosticEvent.Kind.PAGE_FAILED);
+                else reportedLoadErrors.remove(s);
+            }
+            @Override public void onSecurityChange(GeckoSession s,SecurityInformation info){
+                if(live()){BrowserSessions.state(s).security=info.isSecure?1:2;render(s);}
             }
         });
         session.setPromptDelegate(browserPrompts);
         session.setPermissionDelegate(new GeckoSession.PermissionDelegate(){
-            @Override public void onAndroidPermissionsRequest(GeckoSession s,String[] permissions,Callback callback){
-                history.note(DiagnosticEvent.Operation.PERMISSION_REQUESTED);callback.reject();report(DiagnosticEvent.Kind.PERMISSION_DENIED);
-            }
+            @Override public void onAndroidPermissionsRequest(GeckoSession s,String[] permissions,Callback callback){callback.reject();denied();}
             @Override public GeckoResult<Integer> onContentPermissionRequest(GeckoSession s,ContentPermission permission){
-                // Allow only browser capabilities needed for ordinary service media/storage;
-                // sensitive site permissions, camera/mic and local network remain denied.
-                if(permission.permission==PERMISSION_AUTOPLAY_INAUDIBLE||permission.permission==PERMISSION_PERSISTENT_STORAGE)
-                    return GeckoResult.fromValue(BrowserPolicy.isServiceHost(permission.uri)?ContentPermission.VALUE_ALLOW:ContentPermission.VALUE_DENY);
-                history.note(DiagnosticEvent.Operation.PERMISSION_REQUESTED);
-                report(DiagnosticEvent.Kind.PERMISSION_DENIED);
-                return GeckoResult.fromValue(ContentPermission.VALUE_DENY);
+                boolean allowed=(permission.permission==PERMISSION_AUTOPLAY_INAUDIBLE||permission.permission==PERMISSION_PERSISTENT_STORAGE)
+                    &&BrowserPolicy.isServiceHost(permission.uri)&&(permission.thirdPartyOrigin==null||permission.thirdPartyOrigin.isEmpty()||BrowserPolicy.isServiceHost(permission.thirdPartyOrigin));
+                if(!allowed)denied();
+                return GeckoResult.fromValue(allowed?ContentPermission.VALUE_ALLOW:ContentPermission.VALUE_DENY);
             }
-            @Override public void onMediaPermissionRequest(GeckoSession s,String uri,MediaSource[] video,MediaSource[] audio,MediaCallback callback){
-                callback.reject();report(DiagnosticEvent.Kind.PERMISSION_DENIED);
-            }
+            @Override public void onMediaPermissionRequest(GeckoSession s,String uri,MediaSource[] video,MediaSource[] audio,MediaCallback callback){callback.reject();denied();}
+            private void denied(){history.note(DiagnosticEvent.Operation.PERMISSION_REQUESTED);report(DiagnosticEvent.Kind.PERMISSION_DENIED);}
         });
         session.setContentDelegate(new GeckoSession.ContentDelegate(){
-            @Override public void onExternalResponse(GeckoSession s,org.mozilla.geckoview.WebResponse response){
-                history.note(DiagnosticEvent.Operation.FILE_OPERATION_STARTED);
-                files.save(response);
+            @Override public void onExternalResponse(GeckoSession s,org.mozilla.geckoview.WebResponse response){files.save(response);}
+            @Override public void onCloseRequest(GeckoSession s){if(live()&&BrowserSessions.isPopup(s))closePopup();}
+            @Override public void onCrash(GeckoSession s){stopped(s);}
+            @Override public void onKill(GeckoSession s){stopped(s);}
+            private void stopped(GeckoSession s){
+                if(live()){BrowserSessions.state(s).crash();render(s);report(DiagnosticEvent.Kind.PROCESS_FAILED);}
             }
-            @Override public void onCloseRequest(GeckoSession s){if(BrowserSessions.isPopup(s))closePopup();}
-            @Override public void onCrash(GeckoSession s){report(DiagnosticEvent.Kind.PROCESS_FAILED);}
-            @Override public void onKill(GeckoSession s){report(DiagnosticEvent.Kind.PROCESS_FAILED);}
         });
     }
     private void recoverOrNavigate(boolean home){
         try{
-            if(active==null||!active.isOpen()){
-                if(active!=null&&BrowserSessions.isPopup(active))closePopup();
+            if(active==null||!active.isOpen()||BrowserSessions.state(active).crashed){
+                if(BrowserSessions.isPopup(active))closePopup();
                 else attach(BrowserSessions.primary(this));
-                return; // Recovery opens the homepage, never automatically replays a request.
+                return;
             }
             if(home)active.loadUri(BrowserPolicy.HOME);else active.reload();
-        }catch(RuntimeException ex){report(DiagnosticEvent.Kind.INIT_FAILED);}
+        }catch(RuntimeException failure){report(DiagnosticEvent.failure(DiagnosticEvent.Kind.INIT_FAILED,failure));}
     }
-    private void closePopup() {
-        if(active!=null&&BrowserSessions.isPopup(active)){
-            history.note(DiagnosticEvent.Operation.POPUP_CLOSED);
-            view.releaseSession();active=null;BrowserSessions.closePopup();attach(BrowserSessions.primary(this));
-        }
+    private void closePopup(){
+        try{
+            GeckoSession previous=active;
+            boolean attached=BrowserSessions.isPopup(previous);
+            if(attached){view.releaseSession();active=null;}
+            BrowserSessions.closePopup();history.note(DiagnosticEvent.Operation.POPUP_CLOSED);
+            if(attached||active==null)attach(BrowserSessions.primary(this));else render(active);
+        }catch(RuntimeException failure){report(DiagnosticEvent.failure(DiagnosticEvent.Kind.INIT_FAILED,failure));}
     }
     private void report(DiagnosticEvent.Kind kind){report(new DiagnosticEvent(kind));}
     private void report(DiagnosticEvent event){
-        boolean stored=history.record(event);
-        errorMessage.setText(stored?getString(R.string.error_summary,event.kind.title,event.kind.recovery):
-            getString(R.string.error_summary_unsaved,event.kind.title,event.kind.recovery,getString(R.string.history_unavailable)));
+        try{
+            DiagnosticReport occurrence=history.capture(event);boolean saved=history.record(occurrence);
+            if(!live())return;
+            presentReport(occurrence,saved);
+        }catch(RuntimeException failure){
+            if(!live())return;
+            displayedReport=getString(R.string.reporter_fallback)+"\nCode: "+event.kind.code;
+            errorMessage.setText(displayedReport);
+        }
         errorNotice.setVisibility(View.VISIBLE);
     }
-    private void showReport(){diagnosticScreen.show();}
-    @Override protected void onActivityResult(int requestCode,int resultCode,android.content.Intent data){
-        super.onActivityResult(requestCode,resultCode,data);
-        if(diagnosticScreen!=null&&diagnosticScreen.result(requestCode,resultCode,data))return;
-        if(files!=null)files.result(requestCode,resultCode,data);
+    private void presentReport(DiagnosticReport occurrence,boolean saved){
+        if(!live())return;
+        displayedReport=occurrence.text();DiagnosticEvent event=occurrence.event;
+        String description=getString(R.string.error_summary,event.kind.code,event.kind.title,event.kind.actual,event.kind.recovery);
+        errorMessage.setText(saved?description:description+"\n"+getString(R.string.history_unavailable));
+        errorNotice.setVisibility(View.VISIBLE);
     }
-    @Override protected void onDestroy(){
-        if(history!=null)history.note(DiagnosticEvent.Operation.APP_DESTROYED);
+    @Override protected void onActivityResult(int request,int result,android.content.Intent data){
+        super.onActivityResult(request,result,data);
+        if(diagnosticScreen!=null&&diagnosticScreen.result(request,result,data))return;
+        if(files!=null)files.result(request,result,data);
+    }
+    void detachForReplacement(){
+        if(detached)return;detached=true;
         if(browserPrompts!=null)browserPrompts.close();
         if(diagnosticScreen!=null)diagnosticScreen.close();
         if(files!=null)files.close();
-        BrowserSessions.clearDelegates();
-        if(active!=null){view.releaseSession();active=null;}
-        super.onDestroy();
+        if(active!=null){try{view.releaseSession();}catch(RuntimeException failure){history.record(DiagnosticEvent.failure(DiagnosticEvent.Kind.PROCESS_FAILED,failure));}active=null;}
+        BrowserSessions.release(this);
+    }
+    @Override protected void onDestroy(){
+        if(history!=null)history.note(DiagnosticEvent.Operation.APP_DESTROYED);
+        detachForReplacement();super.onDestroy();
     }
 }

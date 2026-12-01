@@ -2,37 +2,33 @@ package com.arb.gptbrowserclient;
 
 import android.app.Application;
 import android.util.AtomicFile;
-import java.io.File;
-import java.io.FileOutputStream;
-import java.nio.charset.StandardCharsets;
-import java.time.Instant;
-import java.util.UUID;
+import java.io.*;
+import java.util.Collections;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/** Process-scoped diagnostic store; best-effort crash marker without raw exception data. */
+/** Best effort crash capture retains crash-time build identity; OS handler always runs. */
 public final class BrowserApplication extends Application {
     private DiagnosticHistory history;
     private AtomicFile marker;
     @Override public void onCreate(){
-        super.onCreate();
-        history=new DiagnosticHistory(this);
-        marker=new AtomicFile(new File(getNoBackupFilesDir(),"previous-crash.marker"));
-        recoverCrash();
-        installCrashMarker();
+        super.onCreate();history=new DiagnosticHistory(this);
+        marker=new AtomicFile(new File(getNoBackupFilesDir(),"previous-crash-v2.marker"));
+        recoverCrash();installCrashMarker();
     }
     DiagnosticHistory diagnostics(){return history;}
     private void recoverCrash(){
         try{
-            if(!marker.getBaseFile().exists())return;
-            if(marker.getBaseFile().length()>160){marker.delete();return;}
-            String[] fields=new String(marker.readFully(),StandardCharsets.US_ASCII).split("\n");
-            if(fields.length!=2){marker.delete();return;}
-            String id=UUID.fromString(fields[0]).toString();
-            Instant time=Instant.parse(fields[1]);
-            if(history.record(new DiagnosticEvent(DiagnosticEvent.Kind.APP_CRASH,null,null,id,time)))marker.delete();
-        }catch(Exception ignored){
-            // Retain unreadable evidence without displaying it; it contains no raw exception data by design.
-        }
+            if(!marker.getBaseFile().exists()&&!new File(marker.getBaseFile().getPath()+".bak").exists())return;
+            byte[] bytes;
+            try(InputStream stream=marker.openRead()){
+                ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] buffer=new byte[4096];int n;
+                while((n=stream.read(buffer))!=-1){if(out.size()+n>DiagnosticReport.MAX_RECORD_BYTES)throw new IOException("Invalid marker");out.write(buffer,0,n);}
+                bytes=out.toByteArray();
+            }
+            DiagnosticReport report=DiagnosticReport.decode(bytes);
+            if(report.event.kind!=DiagnosticEvent.Kind.APP_CRASH)throw new IOException("Invalid marker");
+            if(history.record(report))marker.delete();
+        }catch(Exception failure){history.record(DiagnosticEvent.failure(DiagnosticEvent.Kind.HISTORY_FAILED,failure));}
     }
     private void installCrashMarker(){
         Thread.UncaughtExceptionHandler previous=Thread.getDefaultUncaughtExceptionHandler();
@@ -43,14 +39,13 @@ public final class BrowserApplication extends Application {
                 if(writing.compareAndSet(false,true)){
                     FileOutputStream out=null;
                     try{
-                        String data=UUID.randomUUID()+"\n"+Instant.now();
-                        out=marker.startWrite();out.write(data.getBytes(StandardCharsets.US_ASCII));
-                        marker.finishWrite(out);
+                        // No history lock in an uncaught-exception handler.
+                        DiagnosticReport report=DiagnosticHistory.build(DiagnosticEvent.failure(DiagnosticEvent.Kind.APP_CRASH,error),Collections.emptyList());
+                        out=marker.startWrite();out.write(report.encode());marker.finishWrite(out);
                     }catch(Throwable ignored){if(out!=null)marker.failWrite(out);}
                 }
-            }catch(Throwable ignored){
-                // Never interfere with the platform's normal crash handling.
-            }finally{previous.uncaughtException(thread,error);}
+            }catch(Throwable ignored){}
+            finally{previous.uncaughtException(thread,error);}
         });
     }
 }

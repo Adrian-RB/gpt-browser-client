@@ -1,78 +1,149 @@
 package com.arb.gptbrowserclient;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.UUID;
 
-/** Fixed categories only; raw Gecko values and exception messages never enter this contract. */
+/** Closed diagnostic vocabulary. Never accept website strings, raw messages, paths or tokens. */
 final class DiagnosticEvent {
     enum Kind {
-        INIT_FAILED("GV-INIT", "Browser initialization failed", "The browser could not start.", "Restart the app; if the issue recurs, copy this report."),
-        PAGE_FAILED("GV-LOAD", "Page load failed", "Gecko reported an unsuccessful load. The cause is unknown.", "Check the network and use Reload."),
-        UNSAFE_NAVIGATION("GV-NAV", "Navigation prevented", "The requested destination did not satisfy the supported HTTPS navigation policy.", "Return to ChatGPT or use a supported secure link."),
-        EXTERNAL_OPEN_FAILED("GV-EXTERNAL", "External browser unavailable", "The external browser could not be opened. The dedicated browser did not navigate.", "Open the destination separately using a regular browser."),
-        POPUP_LIMIT("GV-POPUP", "Temporary window unavailable", "Another temporary window is active.", "Close that window before continuing."),
-        APP_CRASH("GV-APP-CRASH", "Previous application crash", "An unhandled Java exception was observed during the previous process.", "Open ChatGPT normally; check whether the previous website action completed before retrying."),
-        PROCESS_FAILED("GV-PROCESS", "Browser process stopped", "Gecko reported a crash or process kill. Saved server state is unknown.", "Reopen the browser; do not automatically resend messages."),
-        PICKER_FAILED("GV-PICKER", "File selection failed", "The requested file operation could not start or complete.", "Select a file again after checking permissions."),
-        DOWNLOAD_FAILED("GV-DOWNLOAD", "Download failed", "The file was not confirmed saved.", "Check storage access before retrying."),
-        PERMISSION_DENIED("GV-PERMISSION", "Permission not granted", "The requested access was not granted.", "Use a supported browser action or review permissions."),
-        COPY_FAILED("GV-COPY", "Copy failed", "The clipboard operation did not complete.", "Select the visible report manually."),
-        EXPORT_FAILED("GV-EXPORT", "Export failed", "The report was not confirmed saved; a partial file may remain.", "Choose a new destination and retry explicitly."),
-        HISTORY_FAILED("GV-HISTORY", "Diagnostic storage unavailable", "The diagnostic record could not be retained.", "Copy the visible report before closing.")
-        ;
-        final String code, title, actual, recovery;
-        Kind(String code,String title,String actual,String recovery) {
-            this.code=code; this.title=title; this.actual=actual; this.recovery=recovery;
+        INIT_FAILED("GV-INIT","Browser initialization failed","The browser could not start.","Restart the app; if the issue recurs, copy this report.","Critical","Browser","Unknown","Not applicable","Unknown"),
+        PAGE_FAILED("GV-LOAD","Page load failed","Gecko reported an unsuccessful load. The cause is unknown.","Check the connection; reconcile uncertain website actions before Reload.","Error","Browser","Unknown","Unknown","Unknown"),
+        UNSAFE_NAVIGATION("GV-NAV","Navigation prevented","The destination did not meet the supported HTTPS navigation policy.","Return to ChatGPT or use a supported secure link.","Warning","Browser","Preserved","Not applicable","Not applicable"),
+        EXTERNAL_OPEN_FAILED("GV-EXTERNAL","External browser unavailable","The external browser could not be opened.","Open the destination separately in a regular browser.","Error","Browser","Preserved","Not applicable","Safe"),
+        POPUP_LIMIT("GV-POPUP","Temporary window unavailable","Another temporary window is active.","Close that window before continuing.","Warning","Browser","Preserved","Unknown","Unknown"),
+        APP_CRASH("GV-APP-CRASH","Previous application crash","An uncaught Java exception was observed.","Check whether the previous website action completed before retrying.","Critical","Browser","Unknown","Unknown","Unknown"),
+        PROCESS_FAILED("GV-PROCESS","Browser process stopped","Gecko reported a crash or process kill.","Reopen the browser; do not automatically resend messages.","Critical","Browser","Unknown","Unknown","Unknown"),
+        PICKER_FAILED("GV-PICKER","File selection failed","The file operation could not start or complete.","Select a file again after checking permissions.","Error","Files and permissions","Unknown","Unknown","Unknown"),
+        FILE_INTERRUPTED("GV-FILE-INTERRUPTED","File operation interrupted","The pending selection or transfer was interrupted; a destination may be incomplete.","Check the destination or website state before retrying.","Warning","Files and permissions","Unknown","Unknown","Unknown"),
+        DOWNLOAD_FAILED("GV-DOWNLOAD","Download failed","The file was not confirmed saved; a partial destination may remain.","Check storage access and the destination before retrying.","Error","Files and permissions","Unknown","Not applicable","Unknown"),
+        PERMISSION_DENIED("GV-PERMISSION","Permission not granted","The requested access was not granted.","Use a supported browser action; sensitive permissions are unavailable in this milestone.","Warning","Files and permissions","Preserved","Not applicable","Not applicable"),
+        COPY_FAILED("GV-COPY","Copy failed","The clipboard operation did not complete.","Select the report manually or export it.","Error","Diagnostics","Failed","Not applicable","Safe"),
+        EXPORT_FAILED("GV-EXPORT","Export failed","The report was not confirmed saved; a partial file may remain.","Choose a destination and retry explicitly.","Error","Diagnostics","Unknown","Not applicable","Unknown"),
+        HISTORY_FAILED("GV-HISTORY","Diagnostic storage unavailable","The diagnostic store could not be fully read, written or cleared.","Copy the available report before closing.","Error","Diagnostics","Unknown","Not applicable","Unknown"),
+        PROMPT_FAILED("GV-PROMPT","Website prompt unavailable","The prompt could not complete safely.","Return to the website and check its current state.","Error","Browser","Unknown","Unknown","Unknown");
+        final String code,title,actual,recovery,severity,component,local,remote,retry;
+        Kind(String code,String title,String actual,String recovery,String severity,String component,String local,String remote,String retry){
+            this.code=code;this.title=title;this.actual=actual;this.recovery=recovery;this.severity=severity;this.component=component;
+            this.local=local;this.remote=remote;this.retry=retry;
         }
     }
-    enum Operation {
-        APP_OPEN, NAVIGATION_REQUEST, LOCATION_COMMITTED, PAGE_STARTED, PAGE_SUCCEEDED, PAGE_FAILED,
-        POPUP_REQUESTED, POPUP_CLOSED, EXTERNAL_CONFIRMED, PERMISSION_REQUESTED, APP_DESTROYED,
-        FILE_OPERATION_STARTED, FILE_OPERATION_COMPLETED
+    enum Operation { APP_OPEN,NAVIGATION_REQUEST,LOCATION_COMMITTED,PAGE_STARTED,PAGE_SUCCEEDED,PAGE_FAILED,
+        POPUP_REQUESTED,POPUP_CLOSED,EXTERNAL_CONFIRMED,PERMISSION_REQUESTED,APP_DESTROYED,
+        FILE_OPERATION_STARTED,FILE_OPERATION_COMPLETED,FILE_CANCELLED,FILE_INTERRUPTED,PROMPT_REQUESTED }
+    enum ExceptionType {
+        UNAVAILABLE, SECURITY, IO, FILE_NOT_FOUND, ILLEGAL_STATE, ILLEGAL_ARGUMENT, NULL_POINTER,
+        UNSUPPORTED_OPERATION, ACTIVITY_NOT_FOUND, TIMEOUT, SOCKET_TIMEOUT, INTERRUPTED, INTERRUPTED_IO, OUT_OF_MEMORY, GECKO_REQUEST, OTHER;
+        String label(){
+            switch(this){
+                case SECURITY:return "java.lang.SecurityException";case IO:return "java.io.IOException";case FILE_NOT_FOUND:return "java.io.FileNotFoundException";
+                case ILLEGAL_STATE:return "java.lang.IllegalStateException";case ILLEGAL_ARGUMENT:return "java.lang.IllegalArgumentException";
+                case NULL_POINTER:return "java.lang.NullPointerException";case UNSUPPORTED_OPERATION:return "java.lang.UnsupportedOperationException";
+                case ACTIVITY_NOT_FOUND:return "android.content.ActivityNotFoundException";case TIMEOUT:return "java.util.concurrent.TimeoutException";
+                case SOCKET_TIMEOUT:return "java.net.SocketTimeoutException";case INTERRUPTED:return "java.lang.InterruptedException";
+                case INTERRUPTED_IO:return "java.io.InterruptedIOException";case OUT_OF_MEMORY:return "java.lang.OutOfMemoryError";
+                case GECKO_REQUEST:return "org.mozilla.geckoview.WebRequestError";
+                default:return "Unavailable";
+            }
+        }
+        static ExceptionType of(Throwable t){
+            if(t==null)return UNAVAILABLE;
+            switch(t.getClass().getName()){
+                case "java.lang.SecurityException":return SECURITY;
+                case "java.io.IOException":return IO;
+                case "java.io.FileNotFoundException":return FILE_NOT_FOUND;
+                case "java.lang.IllegalStateException":return ILLEGAL_STATE;
+                case "java.lang.IllegalArgumentException":return ILLEGAL_ARGUMENT;
+                case "java.lang.NullPointerException":return NULL_POINTER;
+                case "java.lang.UnsupportedOperationException":return UNSUPPORTED_OPERATION;
+                case "android.content.ActivityNotFoundException":return ACTIVITY_NOT_FOUND;
+                case "java.net.SocketTimeoutException":return SOCKET_TIMEOUT;
+                case "java.util.concurrent.TimeoutException":return TIMEOUT;
+                case "java.lang.InterruptedException":return INTERRUPTED;
+                case "java.io.InterruptedIOException":return INTERRUPTED_IO;
+                case "org.mozilla.geckoview.WebRequestError":return GECKO_REQUEST;
+                case "java.lang.OutOfMemoryError":return OUT_OF_MEMORY;
+                default:return OTHER;
+            }
+        }
     }
-    final Kind kind;
-    final String id;
-    final Instant time;
-    final Integer engineCode,engineCategory;
-    DiagnosticEvent(Kind kind) { this(kind,null,null); }
-    DiagnosticEvent(Kind kind,Integer engineCode,Integer engineCategory) {
-        this(kind,engineCode,engineCategory,UUID.randomUUID().toString(),Instant.now());
+    // Only known application frame identifiers may enter the report. No arbitrary stack strings.
+    enum Frame {
+        BROWSER_CREATE("BrowserActivity.onCreate"),BROWSER_ATTACH("BrowserActivity.attach"),
+        BROWSER_RECOVER("BrowserActivity.recoverOrNavigate"),SESSION_OPEN("BrowserSessions.primary"),
+        RUNTIME_OPEN("BrowserSessions.runtime"),FILE_SELECT("BrowserFiles.select"),FILE_SAVE("BrowserFiles.save"),
+        FILE_RESULT("BrowserFiles.result"),FILE_TRANSFER("BrowserFiles.transfer"),
+        HISTORY_RECORD("DiagnosticHistory.record"),HISTORY_READ("DiagnosticHistory.snapshot"),
+        HISTORY_CLEAR("DiagnosticHistory.clear"),REPORT_COPY("DiagnosticScreen.copy"),
+        REPORT_EXPORT("DiagnosticScreen.export"),REPORT_RESULT("DiagnosticScreen.result"),
+        PROMPT_DIALOG("BrowserPrompts.dialog");
+        final String name;Frame(String name){this.name=name;}
+        static Frame of(StackTraceElement frame){
+            String cls=frame.getClassName();
+            String prefix="com.arb.gptbrowserclient.";
+            if(!cls.startsWith(prefix))return null;
+            String label=cls.substring(prefix.length())+"."+frame.getMethodName();
+            for(Frame f:values())if(f.name.equals(label))return f;
+            return null;
+        }
     }
-    DiagnosticEvent(Kind kind,Integer engineCode,Integer engineCategory,String id,Instant time) {
-        this.kind=kind;this.engineCode=engineCode;this.engineCategory=engineCategory;
+    enum SafeMessage {
+        UNAVAILABLE("Unavailable; raw exception text omitted"),
+        NO_OUTPUT("Output stream unavailable"),
+        TRANSFER_INTERRUPTED("Transfer interrupted"),
+        TRANSFER_CANCELLED("Transfer cancelled before opening destination"),
+        LARGE_REPORT("Large report");
+        final String label;SafeMessage(String label){this.label=label;}
+        static SafeMessage of(Throwable failure){
+            try{if(failure!=null){String raw=failure.getMessage();for(SafeMessage m:values())if(m!=UNAVAILABLE&&m.label.equals(raw))return m;}}
+            catch(RuntimeException ignored){}
+            return UNAVAILABLE;
+        }
+    }
+    final Kind kind;final String id;final Instant time;
+    final Integer engineCode,engineCategory,httpStatus;
+    final ExceptionType exception;
+    final SafeMessage safeMessage;
+    final List<ExceptionType> causes;
+    final List<Frame> frames;
+    DiagnosticEvent(Kind kind){this(kind,null,null);}
+    DiagnosticEvent(Kind kind,Integer code,Integer category){this(kind,code,category,UUID.randomUUID().toString(),Instant.now());}
+    DiagnosticEvent(Kind kind,Integer code,Integer category,String id,Instant time){
+        this(kind,code,category,null,id,time,ExceptionType.UNAVAILABLE,SafeMessage.UNAVAILABLE,Collections.emptyList(),Collections.emptyList());
+    }
+    DiagnosticEvent(Kind kind,Integer code,Integer category,Integer httpStatus,String id,Instant time,ExceptionType exception,SafeMessage safeMessage,List<ExceptionType> causes,List<Frame> frames){
+        this.kind=java.util.Objects.requireNonNull(kind);engineCode=code;engineCategory=category;
+        this.httpStatus=httpStatus!=null&&httpStatus>=100&&httpStatus<=599?httpStatus:null;
+        this.safeMessage=java.util.Objects.requireNonNull(safeMessage);
         this.id=UUID.fromString(id).toString();this.time=java.util.Objects.requireNonNull(time);
+        this.exception=java.util.Objects.requireNonNull(exception);
+        this.causes=Collections.unmodifiableList(new ArrayList<>(causes.subList(0,Math.min(8,causes.size()))));
+        this.frames=Collections.unmodifiableList(new ArrayList<>(frames.subList(0,Math.min(32,frames.size()))));
     }
-    String severity() {
-        switch(kind) {
-            case APP_CRASH: case PROCESS_FAILED: case INIT_FAILED: return "Critical";
-            case UNSAFE_NAVIGATION: case PERMISSION_DENIED: case POPUP_LIMIT: return "Warning";
-            default: return "Error";
-        }
+    static DiagnosticEvent failure(Kind kind,Throwable failure){
+        ExceptionType type=ExceptionType.of(failure);
+        List<ExceptionType> causes=new ArrayList<>();List<Frame> frames=new ArrayList<>();
+        // Throwable implementations can override methods. Best effort only; never call getMessage/toString.
+        try{
+            Throwable cause=failure;
+            for(int i=0;cause!=null&&i<8;i++){
+                Throwable next=cause.getCause();if(next==null||next==cause)break;
+                causes.add(ExceptionType.of(next));cause=next;
+            }
+            if(failure!=null)for(StackTraceElement frame:failure.getStackTrace()){
+                Frame safe=Frame.of(frame);if(safe!=null)frames.add(safe);if(frames.size()==32)break;
+            }
+        }catch(RuntimeException ignored){}
+        return new DiagnosticEvent(kind,null,null,null,UUID.randomUUID().toString(),Instant.now(),type,SafeMessage.of(failure),causes,frames);
     }
-    String component() {
-        switch(kind) {
-            case PICKER_FAILED: case DOWNLOAD_FAILED: case PERMISSION_DENIED: return "Files and permissions";
-            case COPY_FAILED: case EXPORT_FAILED: case HISTORY_FAILED: return "Diagnostics";
-            default: return "Browser";
-        }
+    static DiagnosticEvent httpFailure(Kind kind,int status){
+        return new DiagnosticEvent(kind,null,null,status,UUID.randomUUID().toString(),Instant.now(),ExceptionType.UNAVAILABLE,SafeMessage.UNAVAILABLE,Collections.emptyList(),Collections.emptyList());
     }
-    private static String safeVersion(String value) {
-        return value!=null && value.matches("[0-9A-Za-z.\\-]{1,64}") ? value : "Unavailable";
-    }
-    private static String safeRevision(String value) {
-        return value!=null && value.matches("[0-9a-f]{40}") ? value : "Unavailable";
-    }
-    String report(String version, String revision, String engine) {
-        return report(version,revision,engine,"Unavailable",null,java.util.Collections.emptyList());
-    }
-    String report(String version,String revision,String engine,String variant,Integer api,java.util.List<Operation> trail) {
-        return "GPT Browser Client diagnostic\nReport format: GBC-text-v1\nVersion: "+safeVersion(version)+"\nSource: "+safeRevision(revision)+
-            "\nVariant: "+safeVersion(variant)+"\nAndroid API: "+(api==null?"Unavailable":api)+"\nGeckoView: "+safeVersion(engine)+"\nEvent: "+id+"\nUTC: "+time+"\nCode: "+kind.code+
-            "\nSeverity: "+severity()+"\nComponent: "+component()+"\nOperation: "+kind.title+"\nExpected: requested operation completes safely."+
-            "\nActual: "+kind.actual+"\nLocal state: Unknown\nRemote state: Unknown\nRetry: Explicit user action only; reconcile uncertain outcomes."+
-            "\nEngine error code: "+(engineCode==null?"Unavailable":engineCode)+
-            "\nEngine error category: "+(engineCategory==null?"Unavailable":engineCategory)+
-            "\nOperation history: "+(trail.isEmpty()?"Unavailable":trail.subList(Math.max(0,trail.size()-20),trail.size()))+
-            "\nRecovery: "+kind.recovery+"\nPrivacy: raw provider messages, URLs, credentials, exception messages and page contents omitted.";
+    String severity(){return kind.severity;}
+    String component(){return kind.component;}
+    String report(String version,String revision,String engine){
+        return new DiagnosticReport(this,version,revision,engine,"Unavailable",0,Collections.emptyList()).text();
     }
 }

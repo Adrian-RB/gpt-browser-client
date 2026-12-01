@@ -16,7 +16,7 @@ public class DiagnosticEventTest {
     @Test public void errorEvidenceIsNumericAndRawFieldsAreOmitted(){
         DiagnosticEvent event=new DiagnosticEvent(DiagnosticEvent.Kind.PAGE_FAILED,42,3);
         String report=event.report("0.0.1-dev","https://private.example/c?token=secret","161.0.20261118180411");
-        assertTrue(report.contains("Report format: GBC-text-v1"));
+        assertTrue(report.contains("Report format: GBC-text-v2"));
         assertTrue(report.contains("Engine error code: 42"));
         assertTrue(report.contains("Engine error category: 3"));
         assertTrue(report.contains("Source: Unavailable"));
