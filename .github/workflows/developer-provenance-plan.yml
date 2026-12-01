@@ -9,8 +9,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
-      CANDIDATE_SHA: 9937500b32460fc35b12d5f3e2b63c133127e525
-      CANDIDATE_TREE: 16becc76cf24ab57364cc9be02b5769eb54e544d
+      CANDIDATE_SHA: 518924bfd077ae30f36aefc8cdbdad289afbf5fe
+      CANDIDATE_TREE: ec5368e3e6a88b33f7f79f48f6b66198ab7f2d18
     steps:
       - name: Fetch fixed reviewed inventory evidence
         shell: bash
@@ -21,11 +21,11 @@ jobs:
           mkdir -p "$RUNNER_TEMP/gbc-plan-evidence"
           curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 2 --max-time 120 \
             -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
-            https://api.github.com/repos/Adrian-RB/gpt-browser-client/actions/artifacts/15526787580/zip \
+            https://api.github.com/repos/Adrian-RB/gpt-browser-client/actions/artifacts/15527794002/zip \
             -o "$RUNNER_TEMP/gbc-inventory.zip"
-          echo "aa2fc42c76cbbecfd51182aed79489d2dc31cbe8ffe8fd95d6dd23e597f87b7e  $RUNNER_TEMP/gbc-inventory.zip" | sha256sum --check
-          unzip -p "$RUNNER_TEMP/gbc-inventory.zip" proposed-verification-metadata.xml > "$RUNNER_TEMP/gbc-plan-evidence/verification-metadata.xml"
-          echo "96e795a48772ae87bb331674ff2dcf983022cf09b85b580a1d9ba2abddc49d94  $RUNNER_TEMP/gbc-plan-evidence/verification-metadata.xml" | sha256sum --check
+          echo "6617bbe325cbedb393f60ea2a324822508a38dab2bd706783a9b9cf76dbaefad  $RUNNER_TEMP/gbc-inventory.zip" | sha256sum --check
+          unzip -p "$RUNNER_TEMP/gbc-inventory.zip" verification-metadata.xml > "$RUNNER_TEMP/gbc-plan-evidence/verification-metadata.xml"
+          echo "154da71a9a457a630499ffe17b385ca2d5e3ab832a1a0fa68f9aadb205a7882e  $RUNNER_TEMP/gbc-plan-evidence/verification-metadata.xml" | sha256sum --check
       - name: Compare inventoried hashes against canonical repository sources
         shell: bash
         run: |
@@ -48,7 +48,7 @@ jobs:
                   digest=hashes[0].attrib['value']
                   assert re.fullmatch(r'[a-f0-9]{64}',digest)
                   entries.append((g,n,v,name,digest))
-          assert len(components)==222 and len(entries)==386
+          assert len(components)==245 and len(entries)==432
           assert root.find('./v:configuration/v:verify-metadata',ns).text=='true'
           assert not root.findall('.//v:trusted-artifacts',ns)
           google='https://dl.google.com/dl/android/maven2/'
@@ -130,7 +130,7 @@ jobs:
                       errors.append(str(exc)); print('FAIL '+str(exc),flush=True)
           print('COUNTS '+json.dumps(counts,sort_keys=True)+' failures='+str(len(errors)))
           if errors: raise SystemExit(1)
-          print('All 386 inventory hashes matched canonical HTTPS repository evidence. This is not publisher signature verification.')
+          print('All 432 inventory hashes matched canonical HTTPS repository evidence. This is not publisher signature verification.')
           PY
       - name: Prepare exact candidate and verified Gradle distribution
         shell: bash
