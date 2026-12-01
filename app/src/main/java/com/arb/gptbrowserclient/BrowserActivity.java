@@ -22,6 +22,7 @@ public final class BrowserActivity extends Activity {
     private ProgressBar progress;
     private Button back,forward,stop,popup;
     private DiagnosticHistory history;
+    private BrowserFiles files;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -32,6 +33,7 @@ public final class BrowserActivity extends Activity {
         forward=findViewById(R.id.forward);stop=findViewById(R.id.stop);
         popup=findViewById(R.id.close_popup);
         history=new DiagnosticHistory(this);
+        files=new BrowserFiles(this,this::report,()->status.setText("File saved"));
         back.setOnClickListener(v->{if(active!=null)active.goBack();});
         forward.setOnClickListener(v->{if(active!=null)active.goForward();});
         findViewById(R.id.home).setOnClickListener(v->{if(active!=null)active.loadUri(BrowserPolicy.HOME);});
@@ -87,7 +89,32 @@ public final class BrowserActivity extends Activity {
                 if(!success)report(DiagnosticEvent.Kind.PAGE_FAILED);
             }
         });
+        session.setPromptDelegate(new GeckoSession.PromptDelegate(){
+            @Override public GeckoResult<PromptResponse> onFilePrompt(GeckoSession s,FilePrompt prompt){
+                return files.select(prompt);
+            }
+            @Override public GeckoResult<PromptResponse> onPopupPrompt(GeckoSession s,PopupPrompt prompt){
+                GeckoResult<PromptResponse> result=new GeckoResult<>();
+                new AlertDialog.Builder(BrowserActivity.this).setTitle("Open temporary window?")
+                    .setMessage("The website requested a temporary window. Continue only if you expected this.")
+                    .setPositiveButton(R.string.continue_action,(d,w)->result.complete(prompt.confirm(AllowOrDeny.ALLOW)))
+                    .setNegativeButton(R.string.cancel,(d,w)->result.complete(prompt.confirm(AllowOrDeny.DENY)))
+                    .setOnCancelListener(d->result.complete(prompt.dismiss())).show();
+                return result;
+            }
+        });
+        session.setPermissionDelegate(new GeckoSession.PermissionDelegate(){
+            @Override public void onAndroidPermissionsRequest(GeckoSession s,String[] permissions,Callback callback){
+                callback.reject();report(DiagnosticEvent.Kind.PERMISSION_DENIED);
+            }
+            @Override public void onMediaPermissionRequest(GeckoSession s,String uri,MediaSource[] video,MediaSource[] audio,MediaCallback callback){
+                callback.reject();report(DiagnosticEvent.Kind.PERMISSION_DENIED);
+            }
+        });
         session.setContentDelegate(new GeckoSession.ContentDelegate(){
+            @Override public void onExternalResponse(GeckoSession s,org.mozilla.geckoview.WebResponse response){
+                files.save(response);
+            }
             @Override public void onCloseRequest(GeckoSession s){if(BrowserSessions.isPopup(s))closePopup();}
             @Override public void onCrash(GeckoSession s){report(DiagnosticEvent.Kind.PROCESS_FAILED);}
             @Override public void onKill(GeckoSession s){report(DiagnosticEvent.Kind.PROCESS_FAILED);}
@@ -115,8 +142,14 @@ public final class BrowserActivity extends Activity {
         }));
         dialog.show();
     }
+    @Override protected void onActivityResult(int requestCode,int resultCode,android.content.Intent data){
+        super.onActivityResult(requestCode,resultCode,data);
+        if(files!=null)files.result(requestCode,resultCode,data);
+    }
     @Override protected void onDestroy(){
-        if(active!=null){active.setNavigationDelegate(null);active.setProgressDelegate(null);active.setContentDelegate(null);view.releaseSession();active=null;}
+        if(files!=null)files.close();
+        BrowserSessions.clearDelegates();
+        if(active!=null){view.releaseSession();active=null;}
         super.onDestroy();
     }
 }

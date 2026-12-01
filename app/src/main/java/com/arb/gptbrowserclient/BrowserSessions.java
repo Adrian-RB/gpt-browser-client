@@ -29,7 +29,16 @@ final class BrowserSessions {
     }
     static boolean isPopup(GeckoSession session) { return popup==session; }
     static void closePopup() {
-        if(popup!=null){ GeckoSession old=popup; popup=null; old.close(); }
+        if(popup!=null){ GeckoSession old=popup; popup=null; clear(old); old.close(); }
     }
+    private static void clear(GeckoSession session){
+        if(session==null)return;
+        session.setNavigationDelegate(null);
+        session.setProgressDelegate(null);
+        session.setContentDelegate(null);
+        session.setPromptDelegate(null);
+        session.setPermissionDelegate(null);
+    }
+    static void clearDelegates(){clear(primary);clear(popup);}
     private BrowserSessions(){}
 }
