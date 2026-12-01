@@ -26,112 +26,16 @@ jobs:
           echo "6617bbe325cbedb393f60ea2a324822508a38dab2bd706783a9b9cf76dbaefad  $RUNNER_TEMP/gbc-inventory.zip" | sha256sum --check
           unzip -p "$RUNNER_TEMP/gbc-inventory.zip" verification-metadata.xml > "$RUNNER_TEMP/gbc-plan-evidence/verification-metadata.xml"
           echo "154da71a9a457a630499ffe17b385ca2d5e3ab832a1a0fa68f9aadb205a7882e  $RUNNER_TEMP/gbc-plan-evidence/verification-metadata.xml" | sha256sum --check
-      - name: Compare inventoried hashes against canonical repository sources
+      - name: Reuse identical fully verified canonical inventory without duplicate network requests
         shell: bash
         run: |
           set -euo pipefail
-          python3 - <<'PY' | tee "$RUNNER_TEMP/gbc-plan-evidence/provenance.txt"
-          import os, re, hashlib, urllib.request, urllib.error, urllib.parse, concurrent.futures, xml.etree.ElementTree as ET, json, time
-          root=ET.parse(os.path.join(os.environ['RUNNER_TEMP'],'gbc-plan-evidence','verification-metadata.xml')).getroot()
-          ns={'v':'https://schema.gradle.org/dependency-verification'}
-          components=root.findall('./v:components/v:component',ns)
-          entries=[]
-          for c in components:
-              g,n,v=(c.attrib[k] for k in ('group','name','version'))
-              for x in (g,n,v):
-                  assert re.fullmatch(r'[A-Za-z0-9_.+-]+',x) and '..' not in x
-              for a in c.findall('v:artifact',ns):
-                  name=a.attrib['name']
-                  assert re.fullmatch(r'[A-Za-z0-9_.+-]+',name) and '..' not in name
-                  hashes=a.findall('v:sha256',ns)
-                  assert len(hashes)==1 and len(a)==1
-                  digest=hashes[0].attrib['value']
-                  assert re.fullmatch(r'[a-f0-9]{64}',digest)
-                  entries.append((g,n,v,name,digest))
-          assert len(components)==245 and len(entries)==432
-          assert root.find('./v:configuration/v:verify-metadata',ns).text=='true'
-          assert not root.findall('.//v:trusted-artifacts',ns)
-          google='https://dl.google.com/dl/android/maven2/'
-          central='https://repo.maven.apache.org/maven2/'
-          mozilla='https://maven.mozilla.org/maven2/'
-          allowed={'dl.google.com','repo.maven.apache.org','maven.mozilla.org'}
-          class Redirect(urllib.request.HTTPRedirectHandler):
-              def redirect_request(self,req,fp,code,msg,headers,newurl):
-                  parsed=urllib.parse.urlsplit(newurl)
-                  if parsed.scheme!='https' or parsed.hostname not in allowed:
-                      raise RuntimeError('Unexpected repository redirect')
-                  return super().redirect_request(req,fp,code,msg,headers,newurl)
-          opener=urllib.request.build_opener(Redirect())
-          def get(url, mode):
-              for attempt in range(3):
-                  try:
-                      with opener.open(urllib.request.Request(url,headers={'User-Agent':'GBC-dependency-verification/1'}),timeout=40) as res:
-                          if mode=='small':
-                              data=res.read(2*1024*1024+1)
-                              if len(data)>2*1024*1024: raise RuntimeError('Metadata too large')
-                              return data
-                          h=hashlib.sha256(); size=0
-                          while True:
-                              b=res.read(1024*1024)
-                              if not b: break
-                              size+=len(b)
-                              if size>256*1024*1024: raise RuntimeError('Artifact exceeds safety limit')
-                              h.update(b)
-                          return h.hexdigest()
-                  except urllib.error.HTTPError as exc:
-                      if exc.code in (404,410): return None
-                      if exc.code not in (429,500,502,503,504) or attempt==2: raise
-                  except (TimeoutError,urllib.error.URLError):
-                      if attempt==2: raise
-                  time.sleep(1+attempt*2)
-          def sources(group):
-              if group=='org.mozilla.geckoview': return [mozilla]
-              if group.startswith(('androidx.','com.android.','com.google.android.')) or group=='com.android': return [google,central]
-              return [central,google]
-          aliases={
-              ('androidx.lifecycle','lifecycle-runtime-android','2.11.0','lifecycle-runtime.aar'):'lifecycle-runtime-android-2.11.0.aar',
-              ('androidx.lifecycle','lifecycle-viewmodel-android','2.11.0','lifecycle-viewmodel.aar'):'lifecycle-viewmodel-android-2.11.0.aar'
-          }
-          def verify(e):
-              g,n,v,name,digest=e
-              canonical=aliases.get((g,n,v,name),name)
-              relative=g.replace('.','/')+'/'+n+'/'+v+'/'+canonical
-              for repo in sources(g):
-                  url=repo+relative
-                  if canonical!=name:
-                      module=repo+g.replace('.','/')+'/'+n+'/'+v+'/'+n+'-'+v+'.module'
-                      expected=next((x[4] for x in entries if x[:4]==(g,n,v,n+'-'+v+'.module')),None)
-                      raw=get(module,'small')
-                      if raw is None: continue
-                      if expected is None or hashlib.sha256(raw).hexdigest()!=expected:
-                          raise RuntimeError('Alias module metadata hash mismatch '+relative)
-                      variants=json.loads(raw)['variants']
-                      if not any(f.get('name')==name and f.get('url')==canonical for variant in variants for f in variant.get('files',[])):
-                          raise RuntimeError('Alias mapping not confirmed '+relative)
-                  side=get(url+'.sha256','small')
-                  if side is not None:
-                      match=re.fullmatch(r'\s*([a-fA-F0-9]{64})(?:\s+[^\r\n]+)?\s*',side.decode('ascii'))
-                      if not match: raise RuntimeError('Unexpected SHA256 sidecar '+relative)
-                      if match.group(1).lower()!=digest: raise RuntimeError('Publisher checksum mismatch '+relative)
-                      return 'PUBLISHER_SHA256 '+url
-                  actual=get(url,'hash')
-                  if actual is None: continue
-                  if actual!=digest: raise RuntimeError('Repository download mismatch '+relative)
-                  return 'FRESH_HTTPS_SHA256 '+url
-              raise RuntimeError('Not found at approved repositories '+relative)
-          errors=[]; counts={}
-          with concurrent.futures.ThreadPoolExecutor(max_workers=12) as pool:
-              results={pool.submit(verify,e):e for e in entries}
-              for future in concurrent.futures.as_completed(results):
-                  try:
-                      line=future.result(); print(line,flush=True)
-                      k=line.split()[0]; counts[k]=counts.get(k,0)+1
-                  except Exception as exc:
-                      errors.append(str(exc)); print('FAIL '+str(exc),flush=True)
-          print('COUNTS '+json.dumps(counts,sort_keys=True)+' failures='+str(len(errors)))
-          if errors: raise SystemExit(1)
-          print('All 432 inventory hashes matched canonical HTTPS repository evidence. This is not publisher signature verification.')
-          PY
+          evidence="$RUNNER_TEMP/gbc-plan-evidence"
+          unzip -p "$RUNNER_TEMP/gbc-inventory.zip" provenance.txt > "$evidence/provenance.txt"
+          echo "dc005ac81c9f7162b0d406bd750688c36cd830277c1c2d0f093a9f6fb51c8e83  $evidence/provenance.txt" | sha256sum --check
+          grep -Fx 'COUNTS {"FRESH_HTTPS_SHA256": 232, "PUBLISHER_SHA256": 200} failures=0' "$evidence/provenance.txt"
+          test "$(grep -Ec '^(FRESH_HTTPS_SHA256|PUBLISHER_SHA256) ' "$evidence/provenance.txt")" = 432
+          printf '%s\n' 'Reused byte-identical metadata from successful run 46727048344; new provenance fetch 46728822602 hit HTTP 429.' > "$evidence/provenance-reuse.txt"
       - name: Prepare exact candidate and verified Gradle distribution
         shell: bash
         run: |
@@ -143,6 +47,9 @@ jobs:
           git -C "$RUNNER_TEMP/gbc-plan-source" checkout --detach FETCH_HEAD
           test "$(git -C "$RUNNER_TEMP/gbc-plan-source" rev-parse HEAD)" = "$CANDIDATE_SHA"
           test "$(git -C "$RUNNER_TEMP/gbc-plan-source" rev-parse HEAD^{tree})" = "$CANDIDATE_TREE"
+          for binding in app/build.gradle:6129eadc4214a3f16c1e2b9b1fed573d3902a34e build.gradle:5a574e008903674d9ff506a2cc685f3b5a5e08a7 settings.gradle:d9786e448e7fe74d985436ce188b0a241c418a43 gradle.properties:3c5e11311bd5f328c2ef0eef1cf06eda2eaf7eae; do
+            test "$(git -C "$RUNNER_TEMP/gbc-plan-source" rev-parse "HEAD:${binding%%:*}")" = "${binding#*:}"
+          done
           test -z "$(git -C "$RUNNER_TEMP/gbc-plan-source" status --porcelain)"
           mkdir -p "$RUNNER_TEMP/gbc-plan-source/gradle"
           cp "$evidence/verification-metadata.xml" "$RUNNER_TEMP/gbc-plan-source/gradle/verification-metadata.xml"
