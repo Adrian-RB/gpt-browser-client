@@ -17,7 +17,14 @@
     <string name="no_reports">No diagnostic events recorded.</string>
     <string name="close_popup">Close temporary window</string>
     <string name="external_title">Open another website?</string>
-    <string name="external_message">This link goes outside ChatGPT or its known authentication services. Continue only if you recognize the destination.</string>
+    <string name="external_message">This destination is outside ChatGPT and its known authentication services. Continue to choose an external browser. Only proceed if you recognize the destination.</string>
+    <string name="external_chooser">Open in external browser</string>
+    <string name="copy_error">Copy Error Report</string>
+    <string name="dismiss_error">Dismiss</string>
+    <string name="file_saved">File saved</string>
+    <string name="error_summary">%1$s — %2$s</string>
+    <string name="history_unavailable">Diagnostic history could not be saved; copy the in-memory report.</string>
+    <string name="error_summary_unsaved">%1$s — %2$s. %3$s</string>
     <string name="continue_action">Continue</string>
     <string name="cancel">Cancel</string>
 </resources>

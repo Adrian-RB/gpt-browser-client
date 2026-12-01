@@ -6,79 +6,78 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.List;
 
 final class DiagnosticHistory {
-    private static final long MAX_AGE = 30L * 24 * 60 * 60 * 1000;
-    private static final long MAX_BYTES = 10L * 1024 * 1024;
-    private static final int MAX_COUNT = 500;
     private final File directory;
-    private String fallback = "";
-    DiagnosticHistory(Context context) { directory = new File(context.getNoBackupFilesDir(), "diagnostics"); }
-    synchronized boolean record(DiagnosticEvent.Kind kind) { return record(new DiagnosticEvent(kind)); }
-    synchronized boolean record(DiagnosticEvent event) {
-        String text = event.report(BuildConfig.VERSION_NAME, BuildConfig.SOURCE_REVISION, BuildConfig.GECKO_VERSION);
-        fallback = text;
-        AtomicFile target = null;
-        FileOutputStream stream = null;
-        try {
-            if (!directory.isDirectory() && !directory.mkdirs()) return false;
-            target = new AtomicFile(new File(directory, event.id + ".txt"));
-            stream = target.startWrite();
-            stream.write(text.getBytes(StandardCharsets.UTF_8));
-            target.finishWrite(stream);
-            prune();
-            return true;
-        } catch (Exception ignored) {
-            if (target != null && stream != null) target.failWrite(stream);
-            // Do not recursively log storage failures or disclose paths.
+    private final ArrayDeque<DiagnosticEvent.Operation> trail=new ArrayDeque<>();
+    private String fallback="";
+    private long fallbackTime;
+    DiagnosticHistory(Context context){directory=new File(context.getNoBackupFilesDir(),"diagnostics");}
+    synchronized void note(DiagnosticEvent.Operation operation){
+        if(trail.size()==20)trail.removeFirst();
+        trail.addLast(operation);
+    }
+    synchronized boolean record(DiagnosticEvent.Kind kind){return record(new DiagnosticEvent(kind));}
+    synchronized boolean record(DiagnosticEvent event){
+        String text=event.report(BuildConfig.VERSION_NAME,BuildConfig.SOURCE_REVISION,BuildConfig.GECKO_VERSION,
+            BuildConfig.FLAVOR+"-"+BuildConfig.BUILD_TYPE,android.os.Build.VERSION.SDK_INT,new ArrayList<>(trail));
+        fallback=text;fallbackTime=event.time.toEpochMilli();
+        AtomicFile target=null;FileOutputStream stream=null;
+        try{
+            if(!directory.isDirectory()&&!directory.mkdirs())return false;
+            File file=new File(directory,event.id+".txt");
+            target=new AtomicFile(file);
+            stream=target.startWrite();stream.write(text.getBytes(StandardCharsets.UTF_8));target.finishWrite(stream);stream=null;
+            if(!file.setLastModified(fallbackTime))return false;
+            if(!prune())return false;
+            fallback="";return true;
+        }catch(Exception ignored){
+            if(target!=null&&stream!=null)try{target.failWrite(stream);}catch(Exception ignoredAgain){}
             return false;
         }
     }
-    private File[] records() {
-        File[] files = directory.listFiles((dir,name)->name.matches("[0-9a-f-]{36}\\.txt"));
-        if (files == null) return new File[0];
-        Arrays.sort(files, Comparator.comparingLong(File::lastModified));
+    private File[] records(){
+        File[] files=directory.listFiles((dir,name)->name.matches("[0-9a-f-]{36}\\.txt"));
+        if(files==null)return new File[0];
+        Arrays.sort(files,Comparator.comparingLong(File::lastModified).reversed().thenComparing(File::getName));
         return files;
     }
-    private void prune() {
-        File[] files = records();
-        long total=0; for(File f:files) total+=f.length();
-        int remaining=files.length;
-        long cutoff=System.currentTimeMillis()-MAX_AGE;
-        for(File f:files) {
-            if(f.lastModified()<cutoff || remaining>MAX_COUNT || total>MAX_BYTES) {
-                long size=f.length(); if(f.delete()){ remaining--;total-=size; }
-            }
+    private boolean prune(){
+        int count=0;long bytes=0;boolean success=true;long now=System.currentTimeMillis();
+        for(File f:records()){
+            long size=f.length();
+            if(DiagnosticRetention.keep(f.lastModified(),size,count,bytes,now)){count++;bytes+=size;}
+            else if(!f.delete())success=false;
         }
-    }
-    synchronized java.util.List<String> reports() {
-        prune();
-        java.util.ArrayList<String> result=new java.util.ArrayList<>();
-        File[] files=records();
-        for(int i=files.length-1;i>=0;i--){
-            try {
-                if(files[i].length()>MAX_BYTES)continue;
-                result.add(new String(Files.readAllBytes(files[i].toPath()),StandardCharsets.UTF_8));
-            }catch(Exception ignored){}
-        }
-        if(!fallback.isEmpty()&&!result.contains(fallback)&&result.size()<MAX_COUNT)result.add(0,fallback);
-        return result;
-    }
-    synchronized boolean clear() {
-        boolean success=true;
-        for(File f:records())if(!f.delete())success=false;
-        fallback="";
+        if(!fallback.isEmpty()&&!DiagnosticRetention.keep(fallbackTime,fallback.getBytes(StandardCharsets.UTF_8).length,0,0,now))fallback="";
         return success;
     }
-    synchronized String latest() {
+    synchronized List<String> reports(){
         prune();
-        File[] files=records();
-        if(files.length>0) {
-            try { return new String(Files.readAllBytes(files[files.length-1].toPath()), StandardCharsets.UTF_8); }
-            catch(Exception ignored) { }
+        ArrayList<String> result=new ArrayList<>();long bytes=0;long now=System.currentTimeMillis();
+        if(!fallback.isEmpty()){result.add(fallback);bytes=fallback.getBytes(StandardCharsets.UTF_8).length;}
+        for(File file:records()){
+            long size=file.length();
+            if(!DiagnosticRetention.keep(file.lastModified(),size,result.size(),bytes,now))continue;
+            try{
+                String text=new String(Files.readAllBytes(file.toPath()),StandardCharsets.UTF_8);
+                if(!result.contains(text)){result.add(text);bytes+=size;}
+            }catch(Exception ignored){}
         }
-        return fallback;
+        return result;
+    }
+    synchronized boolean clear(){
+        boolean success=true;
+        for(File f:records())if(!f.delete())success=false;
+        fallback="";return success;
+    }
+    synchronized String latest(){
+        List<String> current=reports();
+        return current.isEmpty()?"":current.get(0);
     }
 }

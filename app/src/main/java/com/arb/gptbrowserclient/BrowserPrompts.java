@@ -39,10 +39,19 @@ final class BrowserPrompts implements GeckoSession.PromptDelegate {
         catch(RuntimeException failure){current=null;finish.accept(deny);}
         return result;
     }
-    GeckoResult<AllowOrDeny> confirmNavigation(String host){
+    GeckoResult<AllowOrDeny> confirmExternal(String url,Runnable failure){
+        // Never allow an ordinary external destination into this dedicated session.
+        if(BrowserPolicy.decide(url)!=BrowserPolicy.Decision.CONFIRM)return GeckoResult.deny();
         return dialog(activity.getString(R.string.external_title),
-            activity.getString(R.string.external_message)+"\n"+host,null,
-            ()->AllowOrDeny.ALLOW,()->AllowOrDeny.DENY);
+            activity.getString(R.string.external_message)+"\n"+BrowserPolicy.host(url),null,
+            ()->{
+                try{
+                    android.content.Intent intent=new android.content.Intent(android.content.Intent.ACTION_VIEW,android.net.Uri.parse(url));
+                    intent.addCategory(android.content.Intent.CATEGORY_BROWSABLE);
+                    activity.startActivity(android.content.Intent.createChooser(intent,activity.getString(R.string.external_chooser)));
+                }catch(RuntimeException e){failure.run();}
+                return AllowOrDeny.DENY;
+            },()->AllowOrDeny.DENY);
     }
     @Override public GeckoResult<PromptResponse> onFilePrompt(GeckoSession s,FilePrompt p){
         if(closed||current!=null)return GeckoResult.fromValue(p.dismiss());

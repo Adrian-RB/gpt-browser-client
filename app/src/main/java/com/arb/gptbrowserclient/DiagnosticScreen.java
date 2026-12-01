@@ -69,15 +69,20 @@ final class DiagnosticScreen {
             dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->export(text));
         });dialog.show();
     }
-    private void copy(String text){
+    void copyLatest(){
+        String text=history.latest();
+        if(text.isEmpty()){Toast.makeText(activity,R.string.no_reports,Toast.LENGTH_SHORT).show();return;}
+        if(!copy(text))preview(text);
+    }
+    private boolean copy(String text){
         try{
             if(text.getBytes(StandardCharsets.UTF_8).length>500000)throw new IllegalStateException("Large report");
             ClipboardManager clipboard=activity.getSystemService(ClipboardManager.class);
             ClipData clip=ClipData.newPlainText("Sanitized diagnostic report",text);
             PersistableBundle extras=new PersistableBundle();extras.putBoolean("android.content.extra.IS_SENSITIVE",true);
             clip.getDescription().setExtras(extras);clipboard.setPrimaryClip(clip);
-            Toast.makeText(activity,R.string.copied,Toast.LENGTH_SHORT).show();
-        }catch(RuntimeException e){errors.accept(DiagnosticEvent.Kind.COPY_FAILED);Toast.makeText(activity,"Copy unavailable. Export the report or select a smaller set.",Toast.LENGTH_LONG).show();}
+            Toast.makeText(activity,R.string.copied,Toast.LENGTH_SHORT).show();return true;
+        }catch(RuntimeException e){errors.accept(DiagnosticEvent.Kind.COPY_FAILED);Toast.makeText(activity,R.string.copy_failed,Toast.LENGTH_LONG).show();return false;}
     }
     private void export(String text){
         if(pendingExport!=null)return;

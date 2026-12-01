@@ -20,6 +20,8 @@ final class BrowserPolicy {
     }
     static Decision decide(String value) {
         if ("about:blank".equals(value)) return Decision.ALLOW;
+        // Gecko retains origin enforcement; only service-origin blob URLs stay in the browser.
+        if (value != null && value.startsWith("blob:")) return isServiceHost(value.substring(5)) ? Decision.ALLOW : Decision.DENY;
         String host = host(value);
         if (host.isEmpty()) return Decision.DENY;
         if (under(host, "chatgpt.com") || under(host, "openai.com")

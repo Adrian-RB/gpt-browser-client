@@ -16,6 +16,12 @@ public class BrowserPolicyTest {
         assertEquals(BrowserPolicy.Decision.CONFIRM,BrowserPolicy.decide("https://chatgpt.com.bad.example"));
         assertEquals(BrowserPolicy.Decision.CONFIRM,BrowserPolicy.decide("https://fakeopenai.com"));
     }
+    @Test public void onlyServiceBlobUrlsRemainInternal(){
+        assertEquals(BrowserPolicy.Decision.ALLOW,BrowserPolicy.decide("blob:https://chatgpt.com/9a72c"));
+        assertEquals(BrowserPolicy.Decision.DENY,BrowserPolicy.decide("blob:https://chatgpt.com.bad.example/9a72c"));
+        assertEquals(BrowserPolicy.Decision.DENY,BrowserPolicy.decide("blob:https://accounts.google.com/9a72c"));
+        assertEquals(BrowserPolicy.Decision.DENY,BrowserPolicy.decide("blob:http://chatgpt.com/9a72c"));
+    }
     @Test public void hostDoesNotIncludePrivatePath(){
         assertEquals("chatgpt.com",BrowserPolicy.host("https://chatgpt.com/c/private?token=secret"));
     }
