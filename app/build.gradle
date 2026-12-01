@@ -8,7 +8,11 @@ if (!(revision == 'Unavailable' || revision ==~ /[0-9a-f]{40}/)) {
 }
 android {
     namespace 'com.arb.gptbrowserclient'
-    compileSdk 37
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 2
+        }
+    }
     defaultConfig {
         applicationId 'com.arb.gptbrowserclient'
         minSdk 29
