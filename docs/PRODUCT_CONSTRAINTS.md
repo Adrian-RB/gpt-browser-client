@@ -1,0 +1,11 @@
+# Product constraints
+
+GeckoView selected for feasibility investigation; authentication and compatibility unproven. No private service API or authentication bypass assumed.
+
+- PC01: Preserve normal site behavior, supported authentication and browser security. No spoofing security signals, bypassing access controls or weakening TLS/sandboxing.
+- PC02: Filters organize the local client, not OpenAI account access. Investigate title/project matching, dynamic updates and direct navigation; disclose limitations, fail safely.
+- PC03: No credentials, cookies, tokens, conversation text or account identifiers in diagnostics, public fixtures, repository or CI. Synthetic tests by default; real account verification owner-controlled.
+- PC04: Accessible copyable sanitized errors and bounded local diagnostic history from initial design, including auth, network, extension, browser and storage failures. No automatic telemetry or external uploads.
+- PC05: Verify and pin dependency provenance and version, security updates and third-party license notices. No unverified reference implementation.
+- PC06: Preserve user data and isolate test and release installations. Define recovery and identity before implementation.
+- PC07: Initial proof of concept limited to ordinary compatibility; no feature expansion before feasibility acceptance.
