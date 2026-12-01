@@ -32,7 +32,7 @@ public final class BrowserActivity extends Activity {
         progress=findViewById(R.id.progress);back=findViewById(R.id.back);
         forward=findViewById(R.id.forward);stop=findViewById(R.id.stop);
         popup=findViewById(R.id.close_popup);
-        history=new DiagnosticHistory(this);
+        history=((BrowserApplication)getApplication()).diagnostics();
         diagnosticScreen=new DiagnosticScreen(this,history,this::report);
         files=new BrowserFiles(this,this::report,()->status.setText("File saved"));
         browserPrompts=new BrowserPrompts(this,files);
@@ -70,7 +70,7 @@ public final class BrowserActivity extends Activity {
             @Override public GeckoResult<String> onLoadError(GeckoSession s,String uri,org.mozilla.geckoview.WebRequestError error){
                 reportedLoadErrors.add(s);
                 boolean stored=history.record(new DiagnosticEvent(DiagnosticEvent.Kind.PAGE_FAILED,error.code,error.category));
-                if(s==active)status.setText(stored?R.string.failed:R.string.failed);
+                if(s==active)status.setText(stored?getString(R.string.failed):getString(R.string.failed)+" Diagnostic history unavailable; copy the in-memory report.");
                 return null; // Preserve Gecko's standard security/error page.
             }
             @Override public void onCanGoBack(GeckoSession s,boolean can){if(s==active)back.setEnabled(can);}

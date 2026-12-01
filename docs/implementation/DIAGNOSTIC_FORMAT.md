@@ -1,0 +1,7 @@
+# Candidate diagnostics report format
+
+GBC-text-v1 is the product's preliminary plain-text diagnostic representation. Only fixed operation categories, numeric Gecko error code/category, generated UUID, UTC instant, validated build identity, known/unknown outcomes and fixed recovery instructions are serialized. No web text, raw provider message, URL, hostname, user identifier, password, token, stack trace or cookie is accepted by the reporter. Raw evidence is explicitly omitted where its safety cannot be established.
+
+Current labels: Report format, Version, Source, GeckoView, Event, UTC, Code, Severity, Component, Operation, Expected, Actual, Local state, Remote state, Retry, Engine error code, Engine error category, Recovery, Privacy. This is not yet a complete implementation of the adopted diagnostic schema: bounded preceding operation history, exception classification/fidelity, frequency summary, broader failure coverage and actual schema compatibility remain unverified or incomplete.
+
+Local private storage, no backup, best-effort 30 days/500 records/10 MiB; failures retain a bounded in-memory report where possible. Explicit export and copy only. Crash marker retains only a generated occurrence UUID and timestamp; restart imports it into history and deletes the marker after confirmed write. It cannot capture all Android/native process deaths. No claim of complete crash recovery or runtime validation.

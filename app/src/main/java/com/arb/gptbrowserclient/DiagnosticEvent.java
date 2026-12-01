@@ -10,6 +10,7 @@ final class DiagnosticEvent {
         PAGE_FAILED("GV-LOAD", "Page load failed", "Gecko reported an unsuccessful load. The cause is unknown.", "Check the network and use Reload."),
         UNSAFE_NAVIGATION("GV-NAV", "Navigation prevented", "The requested destination did not satisfy the supported HTTPS navigation policy.", "Return to ChatGPT or use a supported secure link."),
         POPUP_LIMIT("GV-POPUP", "Temporary window unavailable", "Another temporary window is active.", "Close that window before continuing."),
+        APP_CRASH("GV-APP-CRASH", "Previous application crash", "An unhandled Java exception was observed during the previous process.", "Open ChatGPT normally; check whether the previous website action completed before retrying."),
         PROCESS_FAILED("GV-PROCESS", "Browser process stopped", "Gecko reported a crash or process kill. Saved server state is unknown.", "Reopen the browser; do not automatically resend messages."),
         PICKER_FAILED("GV-PICKER", "File selection failed", "The requested file operation could not start or complete.", "Select a file again after checking permissions."),
         DOWNLOAD_FAILED("GV-DOWNLOAD", "Download failed", "The file was not confirmed saved.", "Check storage access before retrying."),
@@ -24,16 +25,20 @@ final class DiagnosticEvent {
         }
     }
     final Kind kind;
-    final String id = UUID.randomUUID().toString();
-    final Instant time = Instant.now();
+    final String id;
+    final Instant time;
     final Integer engineCode,engineCategory;
     DiagnosticEvent(Kind kind) { this(kind,null,null); }
     DiagnosticEvent(Kind kind,Integer engineCode,Integer engineCategory) {
+        this(kind,engineCode,engineCategory,UUID.randomUUID().toString(),Instant.now());
+    }
+    DiagnosticEvent(Kind kind,Integer engineCode,Integer engineCategory,String id,Instant time) {
         this.kind=kind;this.engineCode=engineCode;this.engineCategory=engineCategory;
+        this.id=UUID.fromString(id).toString();this.time=java.util.Objects.requireNonNull(time);
     }
     String severity() {
         switch(kind) {
-            case PROCESS_FAILED: case INIT_FAILED: return "Critical";
+            case APP_CRASH: case PROCESS_FAILED: case INIT_FAILED: return "Critical";
             case UNSAFE_NAVIGATION: case PERMISSION_DENIED: case POPUP_LIMIT: return "Warning";
             default: return "Error";
         }
@@ -52,10 +57,10 @@ final class DiagnosticEvent {
         return value!=null && value.matches("[0-9a-f]{40}") ? value : "Unavailable";
     }
     String report(String version, String revision, String engine) {
-        return "GPT Browser Client diagnostic\nVersion: "+safeVersion(version)+"\nSource: "+safeRevision(revision)+
+        return "GPT Browser Client diagnostic\nReport format: GBC-text-v1\nVersion: "+safeVersion(version)+"\nSource: "+safeRevision(revision)+
             "\nGeckoView: "+safeVersion(engine)+"\nEvent: "+id+"\nUTC: "+time+"\nCode: "+kind.code+
             "\nSeverity: "+severity()+"\nComponent: "+component()+"\nOperation: "+kind.title+"\nExpected: requested operation completes safely."+
-            "\nActual: "+kind.actual+"\nLocal/remote state: unknown unless explicitly confirmed."+
+            "\nActual: "+kind.actual+"\nLocal state: Unknown\nRemote state: Unknown\nRetry: Explicit user action only; reconcile uncertain outcomes."+
             "\nEngine error code: "+(engineCode==null?"Unavailable":engineCode)+
             "\nEngine error category: "+(engineCategory==null?"Unavailable":engineCategory)+
             "\nRecovery: "+kind.recovery+"\nPrivacy: raw provider messages, URLs, credentials, and page contents omitted.";

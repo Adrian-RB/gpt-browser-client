@@ -1,13 +1,14 @@
-# Dependency map
+# Dependency map — candidate branch
 
-No executable dependency currently declared.
-
-| Candidate | Intended role | Status |
+| Dependency | Intended role | Status |
 |---|---|---|
-| GeckoView | Browser runtime/session APIs | Selected; exact release, ABI, rights and compatibility unverified |
-| ChatGPT website | Remote interface/account service | External dependency; login, streaming and UI behavior unverified |
-| Bundled WebExtension | Local filtering candidate | Permissions, DOM stability and feasibility unverified |
-| Android SDK/Gradle/JDK | Build/runtime tooling | Versions and trust pending |
-| ARB standards | Private governance reference | [Adopted pin](STANDARDS_ADOPTION.md); not executable dependency |
+| GeckoView 161.0.20261118180411 | Browser runtime, separate arm64-v8a/x86_64 artifacts | Exact matching POMs and publisher checksums retrieved; actual binaries, license inventory, API compatibility and transitive graph unverified |
+| Android Gradle plugin 9.4.0 | Android compilation | Provisional; documented Gradle 9.6.0/JDK 17/API 37 compatibility; actual artifacts not verified |
+| Gradle 9.6.0 | Build tool | Publisher checksum located; distribution and wrapper not verified locally |
+| Android SDK 37 / target 36 / min 29 | Candidate platform configuration | SDK and dependency requirements not verified |
+| JUnit 4.13.2 | Unit testing | Declared; not resolved or executed |
+| ChatGPT website | Remote UI/account service | Actual supported authentication and ordinary interactions unverified |
+| Bundled WebExtension | Future filtering | Deferred to v0.0.2 |
+| ARB standards | Private governance | [Adopted pin](STANDARDS_ADOPTION.md); no executable dependency |
 
-No private tokens, standards or account fixtures as public build dependencies. Record actual resolved dependencies and affected tests before implementation.
+See [verification route](implementation/VERIFICATION_ROUTE.md). Do not substitute publisher checksum retrieval for downloaded hash verification. No private policies, account data or access tokens in public CI.
