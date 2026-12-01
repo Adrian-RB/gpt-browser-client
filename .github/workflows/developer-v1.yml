@@ -1,0 +1,106 @@
+name: Developer V1 verification (manual only)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  v1:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      CANDIDATE_SHA: 9937500b32460fc35b12d5f3e2b63c133127e525
+      CANDIDATE_TREE: 16becc76cf24ab57364cc9be02b5769eb54e544d
+    steps:
+      - name: Retrieve fixed reviewed plan and verified dependency metadata
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/gbc-v1-evidence"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 2 --max-time 120 \
+            -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            https://api.github.com/repos/Adrian-RB/gpt-browser-client/actions/artifacts/15529087274/zip \
+            -o "$RUNNER_TEMP/gbc-plan.zip"
+          echo "a129fcd1487991bf5f2f2b136fa178ab478ba5450eca6cd5fa1ecaf12d46d3c9  $RUNNER_TEMP/gbc-plan.zip" | sha256sum --check
+          for file in verification-metadata.xml ordered-tasks.txt flags.txt identity.txt java.txt sdk.txt; do
+            unzip -p "$RUNNER_TEMP/gbc-plan.zip" "$file" > "$RUNNER_TEMP/gbc-v1-evidence/reviewed-$file"
+          done
+          echo "96e795a48772ae87bb331674ff2dcf983022cf09b85b580a1d9ba2abddc49d94  $RUNNER_TEMP/gbc-v1-evidence/reviewed-verification-metadata.xml" | sha256sum --check
+          echo "5d8f2e380d6f5ebb530dd1bde4675d4c436a622ce59677c7542ed2385f308f81  $RUNNER_TEMP/gbc-v1-evidence/reviewed-ordered-tasks.txt" | sha256sum --check
+          echo "7f816cec69d1661bed5ac7f6a9c7bbf63311de8c8c8a682221dd41ef56fd778a  $RUNNER_TEMP/gbc-v1-evidence/reviewed-flags.txt" | sha256sum --check
+      - name: Prepare exact checkout and toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/gbc-v1-evidence"
+          test "$ImageVersion" = 20261122.23.1
+          git init --quiet "$RUNNER_TEMP/gbc-v1-source"
+          git -C "$RUNNER_TEMP/gbc-v1-source" remote add origin https://github.com/Adrian-RB/gpt-browser-client.git
+          git -C "$RUNNER_TEMP/gbc-v1-source" -c protocol.file.allow=never fetch --depth=1 origin "$CANDIDATE_SHA"
+          git -C "$RUNNER_TEMP/gbc-v1-source" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/gbc-v1-source" rev-parse HEAD)" = "$CANDIDATE_SHA"
+          test "$(git -C "$RUNNER_TEMP/gbc-v1-source" rev-parse HEAD^{tree})" = "$CANDIDATE_TREE"
+          test -z "$(git -C "$RUNNER_TEMP/gbc-v1-source" status --porcelain)"
+          mkdir -p "$RUNNER_TEMP/gbc-v1-source/gradle"
+          cp "$evidence/reviewed-verification-metadata.xml" "$RUNNER_TEMP/gbc-v1-source/gradle/verification-metadata.xml"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 2 --max-time 180 \
+            https://services.gradle.org/distributions/gradle-9.6.0-bin.zip -o "$RUNNER_TEMP/gradle.zip"
+          echo "bbaeb2fef8710818cf0e261201dab964c572f92b942812df0c3620d62a529a01  $RUNNER_TEMP/gradle.zip" | sha256sum --check
+          unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
+          test -f "$ANDROID_HOME/platforms/android-37.2/android.jar"
+          test -d "$ANDROID_HOME/build-tools/36.0.0"
+          "$JAVA_HOME_17_X64/bin/java" -version 2>&1 | tee "$evidence/java.txt"
+          cat "$ANDROID_HOME/platforms/android-37.2/source.properties" > "$evidence/sdk.txt"
+          cmp "$evidence/java.txt" "$evidence/reviewed-java.txt"
+          cmp "$evidence/sdk.txt" "$evidence/reviewed-sdk.txt"
+          printf 'Candidate=%s\nTree=%s\nWorkflow=%s\nImage=%s\n' "$CANDIDATE_SHA" "$CANDIDATE_TREE" "$GITHUB_SHA" "$ImageVersion" > "$evidence/identity.txt"
+      - name: Recheck inspected task graph before actual V1 execution
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/gbc-v1-source"
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export GRADLE_USER_HOME="$RUNNER_TEMP/gbc-plan-gradle-home"
+          evidence="$RUNNER_TEMP/gbc-v1-evidence"
+          tasks=(:app:compileArm64DebugJavaWithJavac :app:testArm64DebugUnitTest :app:lintArm64Debug :app:compileX64DebugJavaWithJavac :app:testX64DebugUnitTest :app:lintX64Debug)
+          printf '%s\n' "--no-daemon --console=plain --dependency-verification strict -PsourceRevision=$CANDIDATE_SHA" > "$evidence/flags.txt"
+          printf '%s\n' "${tasks[@]}" >> "$evidence/flags.txt"
+          cmp "$evidence/flags.txt" "$evidence/reviewed-flags.txt"
+          "$RUNNER_TEMP/gradle-9.6.0/bin/gradle" --no-daemon --console=plain --dependency-verification strict \
+            -PsourceRevision="$CANDIDATE_SHA" --dry-run "${tasks[@]}" 2>&1 | tee "$evidence/task-plan.log"
+          sed -nE 's/^(:[^ ]+) SKIPPED$/\1/p' "$evidence/task-plan.log" > "$evidence/ordered-tasks.txt"
+          cmp "$evidence/ordered-tasks.txt" "$evidence/reviewed-ordered-tasks.txt"
+          sha256sum "$evidence/ordered-tasks.txt"
+          test -z "$(find . -type f -name '*.apk' -print -quit)"
+          "$RUNNER_TEMP/gradle-9.6.0/bin/gradle" --no-daemon --console=plain --dependency-verification strict \
+            -PsourceRevision="$CANDIDATE_SHA" "${tasks[@]}" 2>&1 | tee "$evidence/v1.log"
+      - name: Collect developer verification results and check for unexpected APKs
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/gbc-v1-evidence"
+          mkdir -p "$evidence"
+          source="$RUNNER_TEMP/gbc-v1-source"
+          if test -d "$source"; then
+            for dir in "$source/app/build/test-results" "$source/app/build/reports" "$source/build/reports/dependency-verification"; do
+              if test -d "$dir"; then
+                label="$(basename "$dir")"
+                cp -a "$dir" "$evidence/$label"
+              fi
+            done
+            if test -n "$(find "$source" -type f -name '*.apk' -print -quit)"; then
+              echo "Unexpected APK found; no delivery authorized."
+              exit 1
+            fi
+          fi
+      - name: Preserve V1 evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: developer-v1-evidence
+          path: ${{ runner.temp }}/gbc-v1-evidence/
+          if-no-files-found: error
+          retention-days: 14
