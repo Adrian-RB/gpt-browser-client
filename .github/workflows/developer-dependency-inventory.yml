@@ -53,6 +53,7 @@ jobs:
           rootProject.name = 'gbc-dependency-inventory'
           EOF
           cat > build.gradle <<'EOF'
+          plugins { id 'java-base' }
           repositories {
               google()
               mavenCentral()
@@ -72,6 +73,7 @@ jobs:
               conf.canBeConsumed = false
               conf.canBeResolved = true
               conf.attributes.attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage, Usage.JAVA_RUNTIME))
+              conf.attributes.attribute(org.gradle.api.attributes.java.TargetJvmEnvironment.TARGET_JVM_ENVIRONMENT_ATTRIBUTE, objects.named(org.gradle.api.attributes.java.TargetJvmEnvironment, name in ['arm64Runtime', 'x64Runtime'] ? 'android' : 'standard-jvm'))
               coordinates.each { dependencies.add(name, it) }
           }
           tasks.register('inventoryArtifacts') {
