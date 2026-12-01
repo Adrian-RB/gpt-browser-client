@@ -1,0 +1,23 @@
+name: Developer freeze verified metadata (manual only)
+on:
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: read
+jobs:
+  freeze:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Recover exact previously verified public dependency inventory
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 120 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" https://api.github.com/repos/Adrian-RB/gpt-browser-client/actions/artifacts/15527794002/zip -o "$RUNNER_TEMP/verified.zip"
+          echo "6617bbe325cbedb393f60ea2a324822508a38dab2bd706783a9b9cf76dbaefad  $RUNNER_TEMP/verified.zip" | sha256sum --check
+          unzip -p "$RUNNER_TEMP/verified.zip" verification-metadata.xml > "$RUNNER_TEMP/metadata.xml"
+          echo "154da71a9a457a630499ffe17b385ca2d5e3ab832a1a0fa68f9aadb205a7882e  $RUNNER_TEMP/metadata.xml" | sha256sum --check
+          base64 -w 120 "$RUNNER_TEMP/metadata.xml" | sed 's/^/VERIFIED_METADATA: /'
+          echo 'Public dependency checksums only; no candidate execution.'
