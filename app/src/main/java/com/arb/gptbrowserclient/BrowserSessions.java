@@ -9,6 +9,7 @@ final class BrowserSessions {
     private static GeckoRuntime runtime;
     private static GeckoSession primary;
     private static GeckoSession popup;
+    private static boolean needsInitialLoad;
     static GeckoRuntime runtime(Context context) {
         if(runtime==null) runtime=GeckoRuntime.create(context.getApplicationContext());
         return runtime;
@@ -17,9 +18,14 @@ final class BrowserSessions {
         if(primary==null || !primary.isOpen()) {
             primary=new GeckoSession();
             primary.open(runtime(context));
-            primary.loadUri(BrowserPolicy.HOME);
+            needsInitialLoad=true;
         }
         return primary;
+    }
+    static boolean consumeInitialLoad(GeckoSession session){
+        if(session!=primary||!needsInitialLoad)return false;
+        needsInitialLoad=false;
+        return true;
     }
     static GeckoSession active(Context context) { return popup==null?primary(context):popup; }
     static GeckoSession newPopup() {

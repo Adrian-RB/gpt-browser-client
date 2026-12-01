@@ -63,7 +63,7 @@ final class DiagnosticHistory {
                 result.add(new String(Files.readAllBytes(files[i].toPath()),StandardCharsets.UTF_8));
             }catch(Exception ignored){}
         }
-        if(!fallback.isEmpty()&&!result.contains(fallback))result.add(0,fallback);
+        if(!fallback.isEmpty()&&!result.contains(fallback)&&result.size()<MAX_COUNT)result.add(0,fallback);
         return result;
     }
     synchronized boolean clear() {

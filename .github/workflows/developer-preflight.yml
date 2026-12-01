@@ -1,0 +1,62 @@
+name: Developer preflight (manual only)
+
+on:
+  workflow_dispatch:
+    inputs:
+      candidate_sha:
+        description: Exact reviewed public candidate commit (40 lowercase hex characters)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  host-preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CANDIDATE_SHA: ${{ inputs.candidate_sha }}
+    steps:
+      - name: Verify candidate identity without executing its code
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "Full candidate SHA required"; exit 1; }
+          git init --quiet candidate
+          git -C candidate remote add origin https://github.com/Adrian-RB/gpt-browser-client.git
+          git -C candidate -c protocol.file.allow=never fetch --depth=1 origin "$CANDIDATE_SHA"
+          actual="$(git -C candidate rev-parse FETCH_HEAD)"
+          test "$actual" = "$CANDIDATE_SHA"
+          git -C candidate ls-tree -r --name-only "$actual"
+          echo "Candidate identity verified. No candidate code executed."
+      - name: Verify published Gradle and GeckoView artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/preflight"
+          cd "$RUNNER_TEMP/preflight"
+          fetch() {
+            local url="$1" file="$2" hash="$3"
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 2 --max-time 180 "$url" -o "$file"
+            printf '%s  %s\n' "$hash" "$file" | sha256sum --check
+          }
+          fetch https://services.gradle.org/distributions/gradle-9.6.0-bin.zip gradle.zip bbaeb2fef8710818cf0e261201dab964c572f92b942812df0c3620d62a529a01
+          root=https://maven.mozilla.org/maven2/org/mozilla/geckoview
+          version=161.0.20261118180411
+          for abi in arm64-v8a x86_64; do
+            if [[ "$abi" = arm64-v8a ]]; then
+              hash=9c75e385ba4e266db6fab48384a205a17d01d90a0a060e24cd5b89a0949a2bab
+              pom=cd034d82318669968634a118d2a60994e6a4e438023e52e6fc784acd2772962f
+            else
+              hash=768a0aced5e205e161a0e7ff7437fb649dfe213848ca060c5244b3e133130627
+              pom=d1f3988bf70aa9d359d203360f46e733e89506c63e5e282df4f0e4acab3871ae
+            fi
+            name="geckoview-$abi-$version"
+            fetch "$root/geckoview-$abi/$version/$name.pom" "$name.pom" "$pom"
+            fetch "$root/geckoview-$abi/$version/$name.aar" "$name.aar" "$hash"
+            unzip -Z1 "$name.aar" | grep "^jni/$abi/" | head -n 20 || true
+            unzip -Z1 "$name.aar" | grep -F "jni/$abi/" >/dev/null || { echo "Missing expected ABI"; exit 1; }
+            unzip -p "$name.aar" META-INF/com/android/build/gradle/aar-metadata.properties || echo "AAR metadata unavailable"
+          done
+          echo "Host-only preflight complete; Gradle configuration, transitive resolution, compilation, lint, APK and runtime NOT RUN."

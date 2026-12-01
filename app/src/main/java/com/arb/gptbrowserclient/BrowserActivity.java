@@ -1,9 +1,6 @@
 package com.arb.gptbrowserclient;
 
 import android.app.Activity;
-import android.app.AlertDialog;
-import android.content.ClipData;
-import android.content.ClipboardManager;
 import android.os.Bundle;
 import android.view.View;
 import android.widget.Button;
@@ -24,6 +21,8 @@ public final class BrowserActivity extends Activity {
     private DiagnosticHistory history;
     private BrowserFiles files;
     private DiagnosticScreen diagnosticScreen;
+    private BrowserPrompts browserPrompts;
+    private final java.util.Set<GeckoSession> reportedLoadErrors = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -36,10 +35,11 @@ public final class BrowserActivity extends Activity {
         history=new DiagnosticHistory(this);
         diagnosticScreen=new DiagnosticScreen(this,history,this::report);
         files=new BrowserFiles(this,this::report,()->status.setText("File saved"));
+        browserPrompts=new BrowserPrompts(this,files);
         back.setOnClickListener(v->{if(active!=null)active.goBack();});
         forward.setOnClickListener(v->{if(active!=null)active.goForward();});
-        findViewById(R.id.home).setOnClickListener(v->{if(active!=null)active.loadUri(BrowserPolicy.HOME);});
-        findViewById(R.id.reload).setOnClickListener(v->{if(active!=null)active.reload();});
+        findViewById(R.id.home).setOnClickListener(v->recoverOrNavigate(true));
+        findViewById(R.id.reload).setOnClickListener(v->recoverOrNavigate(false));
         stop.setOnClickListener(v->{if(active!=null)active.stop();});
         popup.setOnClickListener(v->closePopup());
         findViewById(R.id.diagnostics).setOnClickListener(v->showReport());
@@ -53,6 +53,7 @@ public final class BrowserActivity extends Activity {
         bind(session);
         view.setSession(session);
         popup.setVisibility(BrowserSessions.isPopup(session)?View.VISIBLE:View.GONE);
+        if(BrowserSessions.consumeInitialLoad(session))session.loadUri(BrowserPolicy.HOME);
     }
     private void bind(GeckoSession session) {
         session.setNavigationDelegate(new GeckoSession.NavigationDelegate(){
@@ -60,18 +61,14 @@ public final class BrowserActivity extends Activity {
                 BrowserPolicy.Decision decision=BrowserPolicy.decide(request.uri);
                 if(decision==BrowserPolicy.Decision.ALLOW)return GeckoResult.fromValue(AllowOrDeny.ALLOW);
                 if(decision==BrowserPolicy.Decision.DENY){report(DiagnosticEvent.Kind.UNSAFE_NAVIGATION);return GeckoResult.fromValue(AllowOrDeny.DENY);}
-                GeckoResult<AllowOrDeny> result=new GeckoResult<>();
-                new AlertDialog.Builder(BrowserActivity.this).setTitle(R.string.external_title)
-                    .setMessage(getString(R.string.external_message)+"\n"+BrowserPolicy.host(request.uri))
-                    .setPositiveButton(R.string.continue_action,(d,w)->result.complete(AllowOrDeny.ALLOW))
-                    .setNegativeButton(R.string.cancel,(d,w)->result.complete(AllowOrDeny.DENY))
-                    .setOnCancelListener(d->result.complete(AllowOrDeny.DENY)).show();
-                return result;
+                return browserPrompts.confirmNavigation(BrowserPolicy.host(request.uri));
+
             }
             @Override public void onLocationChange(GeckoSession s,String url,List<GeckoSession.PermissionDelegate.ContentPermission> perms,Boolean gesture){
                 if(s==active){String host=BrowserPolicy.host(url);hostname.setText(host.isEmpty()?getString(R.string.host_unknown):host);}
             }
             @Override public GeckoResult<String> onLoadError(GeckoSession s,String uri,org.mozilla.geckoview.WebRequestError error){
+                reportedLoadErrors.add(s);
                 boolean stored=history.record(new DiagnosticEvent(DiagnosticEvent.Kind.PAGE_FAILED,error.code,error.category));
                 if(s==active)status.setText(stored?R.string.failed:R.string.failed);
                 return null; // Preserve Gecko's standard security/error page.
@@ -88,28 +85,17 @@ public final class BrowserActivity extends Activity {
         });
         session.setProgressDelegate(new GeckoSession.ProgressDelegate(){
             @Override public void onPageStart(GeckoSession s,String url){
+                reportedLoadErrors.remove(s);
                 if(s==active){status.setText(R.string.loading);progress.setVisibility(View.VISIBLE);progress.setProgress(0);stop.setEnabled(true);}
             }
             @Override public void onProgressChange(GeckoSession s,int value){if(s==active)progress.setProgress(value);}
             @Override public void onPageStop(GeckoSession s,boolean success){
                 if(s==active){progress.setVisibility(View.GONE);stop.setEnabled(false);status.setText(success?R.string.ready:R.string.failed);}
-                if(!success)report(DiagnosticEvent.Kind.PAGE_FAILED);
+                boolean detailed=reportedLoadErrors.remove(s);
+                if(!success&&!detailed)report(DiagnosticEvent.Kind.PAGE_FAILED);
             }
         });
-        session.setPromptDelegate(new GeckoSession.PromptDelegate(){
-            @Override public GeckoResult<PromptResponse> onFilePrompt(GeckoSession s,FilePrompt prompt){
-                return files.select(prompt);
-            }
-            @Override public GeckoResult<PromptResponse> onPopupPrompt(GeckoSession s,PopupPrompt prompt){
-                GeckoResult<PromptResponse> result=new GeckoResult<>();
-                new AlertDialog.Builder(BrowserActivity.this).setTitle("Open temporary window?")
-                    .setMessage("The website requested a temporary window. Continue only if you expected this.")
-                    .setPositiveButton(R.string.continue_action,(d,w)->result.complete(prompt.confirm(AllowOrDeny.ALLOW)))
-                    .setNegativeButton(R.string.cancel,(d,w)->result.complete(prompt.confirm(AllowOrDeny.DENY)))
-                    .setOnCancelListener(d->result.complete(prompt.dismiss())).show();
-                return result;
-            }
-        });
+        session.setPromptDelegate(browserPrompts);
         session.setPermissionDelegate(new GeckoSession.PermissionDelegate(){
             @Override public void onAndroidPermissionsRequest(GeckoSession s,String[] permissions,Callback callback){
                 callback.reject();report(DiagnosticEvent.Kind.PERMISSION_DENIED);
@@ -127,6 +113,16 @@ public final class BrowserActivity extends Activity {
             @Override public void onKill(GeckoSession s){report(DiagnosticEvent.Kind.PROCESS_FAILED);}
         });
     }
+    private void recoverOrNavigate(boolean home){
+        try{
+            if(active==null||!active.isOpen()){
+                if(active!=null&&BrowserSessions.isPopup(active))closePopup();
+                else attach(BrowserSessions.primary(this));
+                return; // Recovery opens the homepage, never automatically replays a request.
+            }
+            if(home)active.loadUri(BrowserPolicy.HOME);else active.reload();
+        }catch(RuntimeException ex){report(DiagnosticEvent.Kind.INIT_FAILED);}
+    }
     private void closePopup() {
         if(active!=null&&BrowserSessions.isPopup(active)){
             view.releaseSession();active=null;BrowserSessions.closePopup();attach(BrowserSessions.primary(this));
@@ -140,6 +136,7 @@ public final class BrowserActivity extends Activity {
         if(files!=null)files.result(requestCode,resultCode,data);
     }
     @Override protected void onDestroy(){
+        if(browserPrompts!=null)browserPrompts.close();
         if(diagnosticScreen!=null)diagnosticScreen.close();
         if(files!=null)files.close();
         BrowserSessions.clearDelegates();
