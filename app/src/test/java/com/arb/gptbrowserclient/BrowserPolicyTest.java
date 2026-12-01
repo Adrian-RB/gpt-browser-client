@@ -1,0 +1,22 @@
+package com.arb.gptbrowserclient;
+
+import org.junit.Test;
+import static org.junit.Assert.*;
+
+public class BrowserPolicyTest {
+    @Test public void allowsServiceAndKnownSignIn(){
+        assertEquals(BrowserPolicy.Decision.ALLOW,BrowserPolicy.decide("https://chatgpt.com/"));
+        assertEquals(BrowserPolicy.Decision.ALLOW,BrowserPolicy.decide("https://accounts.google.com/"));
+    }
+    @Test public void rejectsUnsafeSchemesAndCredentials(){
+        for(String uri:new String[]{"http://chatgpt.com","javascript:alert(1)","file:///private","https://chatgpt.com@bad.example","https://chatgpt.com:8443"})
+            assertEquals(uri,BrowserPolicy.Decision.DENY,BrowserPolicy.decide(uri));
+    }
+    @Test public void lookalikesRequireConfirmation(){
+        assertEquals(BrowserPolicy.Decision.CONFIRM,BrowserPolicy.decide("https://chatgpt.com.bad.example"));
+        assertEquals(BrowserPolicy.Decision.CONFIRM,BrowserPolicy.decide("https://fakeopenai.com"));
+    }
+    @Test public void hostDoesNotIncludePrivatePath(){
+        assertEquals("chatgpt.com",BrowserPolicy.host("https://chatgpt.com/c/private?token=secret"));
+    }
+}

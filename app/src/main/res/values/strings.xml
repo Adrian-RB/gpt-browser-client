@@ -1,0 +1,23 @@
+<resources>
+    <string name="app_name">GPT Browser Client</string>
+    <string name="back">Back</string>
+    <string name="forward">Forward</string>
+    <string name="home">Home</string>
+    <string name="reload">Reload</string>
+    <string name="stop">Stop</string>
+    <string name="diagnostics">Diagnostics</string>
+    <string name="host_unknown">Website not loaded</string>
+    <string name="loading">Loading website</string>
+    <string name="ready">Browser ready</string>
+    <string name="failed">Page load failed. Check connection and try Reload.</string>
+    <string name="copy_report">Copy report</string>
+    <string name="close">Close</string>
+    <string name="copied">Report copied</string>
+    <string name="copy_failed">Copy failed. The report remains available for manual selection.</string>
+    <string name="no_reports">No diagnostic events recorded.</string>
+    <string name="close_popup">Close temporary window</string>
+    <string name="external_title">Open another website?</string>
+    <string name="external_message">This link goes outside ChatGPT or its known authentication services. Continue only if you recognize the destination.</string>
+    <string name="continue_action">Continue</string>
+    <string name="cancel">Cancel</string>
+</resources>

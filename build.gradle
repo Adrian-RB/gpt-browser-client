@@ -1,0 +1,4 @@
+// Provisional toolchain; verify artifacts and compatibility before execution.
+plugins {
+    id 'com.android.application' version '9.4.0' apply false
+}

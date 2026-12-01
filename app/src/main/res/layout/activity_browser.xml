@@ -1,0 +1,22 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical">
+    <TextView android:id="@+id/hostname" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:padding="8dp" android:text="@string/host_unknown" android:textIsSelectable="true" />
+    <HorizontalScrollView android:layout_width="match_parent" android:layout_height="wrap_content" android:fillViewport="true">
+        <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal">
+            <Button android:id="@+id/back" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/back" android:enabled="false"/>
+            <Button android:id="@+id/forward" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/forward" android:enabled="false"/>
+            <Button android:id="@+id/home" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/home"/>
+            <Button android:id="@+id/reload" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/reload"/>
+            <Button android:id="@+id/stop" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/stop" android:enabled="false"/>
+            <Button android:id="@+id/diagnostics" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/diagnostics"/>
+            <Button android:id="@+id/close_popup" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/close_popup" android:visibility="gone"/>
+        </LinearLayout>
+    </HorizontalScrollView>
+    <TextView android:id="@+id/status" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:accessibilityLiveRegion="polite" android:padding="4dp"/>
+    <ProgressBar android:id="@+id/progress" style="?android:attr/progressBarStyleHorizontal"
+        android:layout_width="match_parent" android:layout_height="4dp" android:max="100" android:visibility="gone"/>
+    <org.mozilla.geckoview.GeckoView android:id="@+id/gecko" android:layout_width="match_parent"
+        android:layout_height="0dp" android:layout_weight="1" />
+</LinearLayout>

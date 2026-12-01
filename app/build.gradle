@@ -1,0 +1,49 @@
+plugins { id 'com.android.application' }
+
+// Candidate only. Dependency resolution and verification are outstanding.
+def geckoVersion = '161.0.20261118180411'
+def revision = providers.gradleProperty('sourceRevision').orElse('Unavailable').get()
+if (!(revision == 'Unavailable' || revision ==~ /[0-9a-f]{40}/)) {
+    throw new GradleException('sourceRevision must be a full Git commit SHA or Unavailable')
+}
+android {
+    namespace 'com.arb.gptbrowserclient'
+    compileSdk 37
+    defaultConfig {
+        applicationId 'com.arb.gptbrowserclient'
+        minSdk 29
+        targetSdk 36
+        versionCode 1
+        versionName '0.0.1'
+        buildConfigField 'String', 'SOURCE_REVISION', '"' + revision + '"'
+        buildConfigField 'String', 'GECKO_VERSION', '"' + geckoVersion + '"'
+    }
+    buildFeatures { buildConfig true }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    flavorDimensions += 'architecture'
+    productFlavors {
+        arm64 {
+            dimension 'architecture'
+            ndk { abiFilters 'arm64-v8a' }
+        }
+        x64 {
+            dimension 'architecture'
+            ndk { abiFilters 'x86_64' }
+        }
+    }
+    buildTypes {
+        debug {
+            applicationIdSuffix '.dev'
+            versionNameSuffix '-dev'
+        }
+        release { minifyEnabled false }
+    }
+}
+dependencies {
+    arm64Implementation "org.mozilla.geckoview:geckoview-arm64-v8a:${geckoVersion}"
+    x64Implementation "org.mozilla.geckoview:geckoview-x86_64:${geckoVersion}"
+    testImplementation 'junit:junit:4.13.2'
+}
