@@ -21,13 +21,13 @@ jobs:
           mkdir -p "$RUNNER_TEMP/gbc-v1-evidence"
           curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 2 --max-time 120 \
             -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
-            https://api.github.com/repos/Adrian-RB/gpt-browser-client/actions/artifacts/15529087274/zip \
+            https://api.github.com/repos/Adrian-RB/gpt-browser-client/actions/artifacts/15527794002/zip \
             -o "$RUNNER_TEMP/gbc-plan.zip"
-          echo "a129fcd1487991bf5f2f2b136fa178ab478ba5450eca6cd5fa1ecaf12d46d3c9  $RUNNER_TEMP/gbc-plan.zip" | sha256sum --check
+          echo "6617bbe325cbedb393f60ea2a324822508a38dab2bd706783a9b9cf76dbaefad  $RUNNER_TEMP/gbc-plan.zip" | sha256sum --check
           for file in verification-metadata.xml ordered-tasks.txt flags.txt identity.txt java.txt sdk.txt; do
             unzip -p "$RUNNER_TEMP/gbc-plan.zip" "$file" > "$RUNNER_TEMP/gbc-v1-evidence/reviewed-$file"
           done
-          echo "96e795a48772ae87bb331674ff2dcf983022cf09b85b580a1d9ba2abddc49d94  $RUNNER_TEMP/gbc-v1-evidence/reviewed-verification-metadata.xml" | sha256sum --check
+          echo "154da71a9a457a630499ffe17b385ca2d5e3ab832a1a0fa68f9aadb205a7882e  $RUNNER_TEMP/gbc-v1-evidence/reviewed-verification-metadata.xml" | sha256sum --check
           echo "5d8f2e380d6f5ebb530dd1bde4675d4c436a622ce59677c7542ed2385f308f81  $RUNNER_TEMP/gbc-v1-evidence/reviewed-ordered-tasks.txt" | sha256sum --check
           echo "7f816cec69d1661bed5ac7f6a9c7bbf63311de8c8c8a682221dd41ef56fd778a  $RUNNER_TEMP/gbc-v1-evidence/reviewed-flags.txt" | sha256sum --check
       - name: Prepare exact checkout and toolchain
