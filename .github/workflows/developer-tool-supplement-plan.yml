@@ -1,0 +1,256 @@
+name: Developer execution tool supplement and plan (manual only)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      CANDIDATE_SHA: 9937500b32460fc35b12d5f3e2b63c133127e525
+      CANDIDATE_TREE: 16becc76cf24ab57364cc9be02b5769eb54e544d
+    steps:
+      - name: Fetch fixed reviewed inventory evidence
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/gbc-plan-evidence"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 2 --max-time 120 \
+            -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            https://api.github.com/repos/Adrian-RB/gpt-browser-client/actions/artifacts/15526787580/zip \
+            -o "$RUNNER_TEMP/gbc-inventory.zip"
+          echo "aa2fc42c76cbbecfd51182aed79489d2dc31cbe8ffe8fd95d6dd23e597f87b7e  $RUNNER_TEMP/gbc-inventory.zip" | sha256sum --check
+          unzip -p "$RUNNER_TEMP/gbc-inventory.zip" proposed-verification-metadata.xml > "$RUNNER_TEMP/gbc-plan-evidence/verification-metadata.xml"
+          echo "96e795a48772ae87bb331674ff2dcf983022cf09b85b580a1d9ba2abddc49d94  $RUNNER_TEMP/gbc-plan-evidence/verification-metadata.xml" | sha256sum --check
+      - name: Inventory execution-time tool dependencies without executing them
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/gbc-plan-evidence"
+          cp "$evidence/verification-metadata.xml" "$evidence/base-verification-metadata.xml"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 2 --max-time 180 \
+            https://services.gradle.org/distributions/gradle-9.6.0-bin.zip -o "$RUNNER_TEMP/gradle-supplement.zip"
+          echo "bbaeb2fef8710818cf0e261201dab964c572f92b942812df0c3620d62a529a01  $RUNNER_TEMP/gradle-supplement.zip" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/gbc-tools" "$RUNNER_TEMP/gbc-tool-gradle"
+          unzip -q "$RUNNER_TEMP/gradle-supplement.zip" -d "$RUNNER_TEMP/gbc-tool-gradle"
+          cd "$RUNNER_TEMP/gbc-tools"
+          mkdir -p gradle
+          cp "$evidence/base-verification-metadata.xml" gradle/verification-metadata.xml
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export GRADLE_USER_HOME="$RUNNER_TEMP/gbc-tools-gradle-home"
+          cat > settings.gradle <<'EOF'
+          rootProject.name = 'gbc-execution-tool-inventory'
+          EOF
+          cat > build.gradle <<'EOF'
+          plugins { id 'java-base' }
+          repositories { google(); mavenCentral() }
+          def roots = [
+              aapt: ['com.android.tools.build:aapt2:9.4.0-15978811:linux'],
+              lint: ['com.android.tools.lint:lint-gradle:32.4.0', 'com.android.tools.lint:lint-checks:32.4.0'],
+              kotlin: ['org.jetbrains.kotlin:kotlin-build-tools-impl:2.2.10', 'org.jetbrains.kotlin:kotlin-compiler-embeddable:2.2.10']
+          ]
+          roots.each { name, coordinates ->
+              def conf = configurations.create(name)
+              conf.canBeConsumed = false
+              conf.canBeResolved = true
+              conf.attributes.attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage, Usage.JAVA_RUNTIME))
+              conf.attributes.attribute(org.gradle.api.attributes.java.TargetJvmEnvironment.TARGET_JVM_ENVIRONMENT_ATTRIBUTE, objects.named(org.gradle.api.attributes.java.TargetJvmEnvironment,'standard-jvm'))
+              coordinates.each { dependencies.add(name, it) }
+          }
+          tasks.register('inventoryArtifacts') {
+              doLast {
+                  roots.keySet().each { name ->
+                      def conf = configurations.getByName(name)
+                      println("CONFIGURATION " + name)
+                      conf.incoming.resolutionResult.allComponents.each { c -> println("COMPONENT " + c.id.displayName) }
+                      conf.resolvedConfiguration.resolvedArtifacts.each { a -> println("ARTIFACT " + a.moduleVersion.id + " " + a.file.name) }
+                      conf.files.each { f -> println("RESOLVED " + f.name) }
+                  }
+              }
+          }
+          EOF
+          "$RUNNER_TEMP/gbc-tool-gradle/gradle-9.6.0/bin/gradle" --no-daemon --console=plain --write-verification-metadata sha256 inventoryArtifacts 2>&1 | tee "$evidence/tool-inventory.txt"
+          cp gradle/verification-metadata.xml "$evidence/verification-metadata.xml"
+          python3 - <<'PY'
+          import os, hashlib, xml.etree.ElementTree as E
+          p=os.path.join(os.environ['RUNNER_TEMP'],'gbc-plan-evidence')
+          ns={'v':'https://schema.gradle.org/dependency-verification'}
+          def entries(name):
+              root=E.parse(os.path.join(p,name)).getroot()
+              result={}
+              assert root.find('./v:configuration/v:verify-metadata',ns).text=='true'
+              assert not root.findall('.//v:trusted-artifacts',ns)
+              for c in root.findall('./v:components/v:component',ns):
+                  for a in c.findall('v:artifact',ns):
+                      hs=a.findall('v:sha256',ns)
+                      assert len(hs)==1 and len(a)==1
+                      key=(c.attrib['group'],c.attrib['name'],c.attrib['version'],a.attrib['name'])
+                      assert key not in result
+                      result[key]=hs[0].attrib['value']
+              return result
+          base=entries('base-verification-metadata.xml')
+          new=entries('verification-metadata.xml')
+          assert len(base)==386 and all(new.get(k)==v for k,v in base.items())
+          assert ('com.android.tools.build','aapt2','9.4.0-15978811','aapt2-9.4.0-15978811-linux.jar') in new
+          print('Existing hashes preserved:',len(base),'new entries:',len(new)-len(base))
+          PY
+      - name: Compare inventoried hashes against canonical repository sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY' | tee "$RUNNER_TEMP/gbc-plan-evidence/provenance.txt"
+          import os, re, hashlib, urllib.request, urllib.error, urllib.parse, concurrent.futures, xml.etree.ElementTree as ET, json, time
+          root=ET.parse(os.path.join(os.environ['RUNNER_TEMP'],'gbc-plan-evidence','verification-metadata.xml')).getroot()
+          ns={'v':'https://schema.gradle.org/dependency-verification'}
+          components=root.findall('./v:components/v:component',ns)
+          entries=[]
+          for c in components:
+              g,n,v=(c.attrib[k] for k in ('group','name','version'))
+              for x in (g,n,v):
+                  assert re.fullmatch(r'[A-Za-z0-9_.+-]+',x) and '..' not in x
+              for a in c.findall('v:artifact',ns):
+                  name=a.attrib['name']
+                  assert re.fullmatch(r'[A-Za-z0-9_.+-]+',name) and '..' not in name
+                  hashes=a.findall('v:sha256',ns)
+                  assert len(hashes)==1 and len(a)==1
+                  digest=hashes[0].attrib['value']
+                  assert re.fullmatch(r'[a-f0-9]{64}',digest)
+                  entries.append((g,n,v,name,digest))
+          assert len(components)>=222 and len(entries)>386
+          assert root.find('./v:configuration/v:verify-metadata',ns).text=='true'
+          assert not root.findall('.//v:trusted-artifacts',ns)
+          google='https://dl.google.com/dl/android/maven2/'
+          central='https://repo.maven.apache.org/maven2/'
+          mozilla='https://maven.mozilla.org/maven2/'
+          allowed={'dl.google.com','repo.maven.apache.org','maven.mozilla.org'}
+          class Redirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,req,fp,code,msg,headers,newurl):
+                  parsed=urllib.parse.urlsplit(newurl)
+                  if parsed.scheme!='https' or parsed.hostname not in allowed:
+                      raise RuntimeError('Unexpected repository redirect')
+                  return super().redirect_request(req,fp,code,msg,headers,newurl)
+          opener=urllib.request.build_opener(Redirect())
+          def get(url, mode):
+              for attempt in range(3):
+                  try:
+                      with opener.open(urllib.request.Request(url,headers={'User-Agent':'GBC-dependency-verification/1'}),timeout=40) as res:
+                          if mode=='small':
+                              data=res.read(2*1024*1024+1)
+                              if len(data)>2*1024*1024: raise RuntimeError('Metadata too large')
+                              return data
+                          h=hashlib.sha256(); size=0
+                          while True:
+                              b=res.read(1024*1024)
+                              if not b: break
+                              size+=len(b)
+                              if size>256*1024*1024: raise RuntimeError('Artifact exceeds safety limit')
+                              h.update(b)
+                          return h.hexdigest()
+                  except urllib.error.HTTPError as exc:
+                      if exc.code in (404,410): return None
+                      if exc.code not in (429,500,502,503,504) or attempt==2: raise
+                  except (TimeoutError,urllib.error.URLError):
+                      if attempt==2: raise
+                  time.sleep(1+attempt*2)
+          def sources(group):
+              if group=='org.mozilla.geckoview': return [mozilla]
+              if group.startswith(('androidx.','com.android.','com.google.android.')) or group=='com.android': return [google,central]
+              return [central,google]
+          aliases={
+              ('androidx.lifecycle','lifecycle-runtime-android','2.11.0','lifecycle-runtime.aar'):'lifecycle-runtime-android-2.11.0.aar',
+              ('androidx.lifecycle','lifecycle-viewmodel-android','2.11.0','lifecycle-viewmodel.aar'):'lifecycle-viewmodel-android-2.11.0.aar'
+          }
+          def verify(e):
+              g,n,v,name,digest=e
+              canonical=aliases.get((g,n,v,name),name)
+              relative=g.replace('.','/')+'/'+n+'/'+v+'/'+canonical
+              for repo in sources(g):
+                  url=repo+relative
+                  if canonical!=name:
+                      module=repo+g.replace('.','/')+'/'+n+'/'+v+'/'+n+'-'+v+'.module'
+                      expected=next((x[4] for x in entries if x[:4]==(g,n,v,n+'-'+v+'.module')),None)
+                      raw=get(module,'small')
+                      if raw is None: continue
+                      if expected is None or hashlib.sha256(raw).hexdigest()!=expected:
+                          raise RuntimeError('Alias module metadata hash mismatch '+relative)
+                      variants=json.loads(raw)['variants']
+                      if not any(f.get('name')==name and f.get('url')==canonical for variant in variants for f in variant.get('files',[])):
+                          raise RuntimeError('Alias mapping not confirmed '+relative)
+                  side=get(url+'.sha256','small')
+                  if side is not None:
+                      match=re.fullmatch(r'\s*([a-fA-F0-9]{64})(?:\s+[^\r\n]+)?\s*',side.decode('ascii'))
+                      if not match: raise RuntimeError('Unexpected SHA256 sidecar '+relative)
+                      if match.group(1).lower()!=digest: raise RuntimeError('Publisher checksum mismatch '+relative)
+                      return 'PUBLISHER_SHA256 '+url
+                  actual=get(url,'hash')
+                  if actual is None: continue
+                  if actual!=digest: raise RuntimeError('Repository download mismatch '+relative)
+                  return 'FRESH_HTTPS_SHA256 '+url
+              raise RuntimeError('Not found at approved repositories '+relative)
+          errors=[]; counts={}
+          with concurrent.futures.ThreadPoolExecutor(max_workers=12) as pool:
+              results={pool.submit(verify,e):e for e in entries}
+              for future in concurrent.futures.as_completed(results):
+                  try:
+                      line=future.result(); print(line,flush=True)
+                      k=line.split()[0]; counts[k]=counts.get(k,0)+1
+                  except Exception as exc:
+                      errors.append(str(exc)); print('FAIL '+str(exc),flush=True)
+          print('COUNTS '+json.dumps(counts,sort_keys=True)+' failures='+str(len(errors)))
+          if errors: raise SystemExit(1)
+          print('All inventory hashes matched canonical HTTPS repository evidence. This is not publisher signature verification.')
+          PY
+      - name: Prepare exact candidate and verified Gradle distribution
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/gbc-plan-evidence"
+          git init --quiet "$RUNNER_TEMP/gbc-plan-source"
+          git -C "$RUNNER_TEMP/gbc-plan-source" remote add origin https://github.com/Adrian-RB/gpt-browser-client.git
+          git -C "$RUNNER_TEMP/gbc-plan-source" -c protocol.file.allow=never fetch --depth=1 origin "$CANDIDATE_SHA"
+          git -C "$RUNNER_TEMP/gbc-plan-source" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/gbc-plan-source" rev-parse HEAD)" = "$CANDIDATE_SHA"
+          test "$(git -C "$RUNNER_TEMP/gbc-plan-source" rev-parse HEAD^{tree})" = "$CANDIDATE_TREE"
+          test -z "$(git -C "$RUNNER_TEMP/gbc-plan-source" status --porcelain)"
+          mkdir -p "$RUNNER_TEMP/gbc-plan-source/gradle"
+          cp "$evidence/verification-metadata.xml" "$RUNNER_TEMP/gbc-plan-source/gradle/verification-metadata.xml"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 2 --max-time 180 \
+            https://services.gradle.org/distributions/gradle-9.6.0-bin.zip -o "$RUNNER_TEMP/gradle.zip"
+          echo "bbaeb2fef8710818cf0e261201dab964c572f92b942812df0c3620d62a529a01  $RUNNER_TEMP/gradle.zip" | sha256sum --check
+          unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
+          test -f "$ANDROID_HOME/platforms/android-37.2/android.jar"
+          test -d "$ANDROID_HOME/build-tools/36.0.0"
+          "$JAVA_HOME_17_X64/bin/java" -version 2>&1 | tee "$evidence/java.txt"
+          cat "$ANDROID_HOME/platforms/android-37.2/source.properties" > "$evidence/sdk.txt"
+          printf 'Candidate=%s\nTree=%s\nWorkflow=%s\n' "$CANDIDATE_SHA" "$CANDIDATE_TREE" "$GITHUB_SHA" > "$evidence/identity.txt"
+      - name: Configure exact candidate and obtain ordered dry-run graph only
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/gbc-plan-source"
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export GRADLE_USER_HOME="$RUNNER_TEMP/gbc-plan-gradle-home"
+          evidence="$RUNNER_TEMP/gbc-plan-evidence"
+          tasks=(:app:compileArm64DebugJavaWithJavac :app:testArm64DebugUnitTest :app:lintArm64Debug :app:compileX64DebugJavaWithJavac :app:testX64DebugUnitTest :app:lintX64Debug)
+          printf '%s\n' "--no-daemon --console=plain --dependency-verification strict -PsourceRevision=$CANDIDATE_SHA" > "$evidence/flags.txt"
+          printf '%s\n' "${tasks[@]}" >> "$evidence/flags.txt"
+          "$RUNNER_TEMP/gradle-9.6.0/bin/gradle" --no-daemon --console=plain --dependency-verification strict \
+            -PsourceRevision="$CANDIDATE_SHA" --dry-run "${tasks[@]}" 2>&1 | tee "$evidence/task-plan.log"
+          sed -nE 's/^(:[^ ]+) SKIPPED$/\1/p' "$evidence/task-plan.log" > "$evidence/ordered-tasks.txt"
+          test -s "$evidence/ordered-tasks.txt"
+          cat "$evidence/ordered-tasks.txt"
+          sha256sum "$evidence/ordered-tasks.txt"
+          test -z "$(find . -type f -name '*.apk' -print -quit)"
+          echo 'Plan only. No actual compilation, tests, lint, APK, emulator or signing.'
+      - name: Preserve plan and provenance evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: supplemented-provenance-plan-evidence
+          path: ${{ runner.temp }}/gbc-plan-evidence/
+          if-no-files-found: error
+          retention-days: 14
