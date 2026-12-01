@@ -1,0 +1,131 @@
+name: Developer dependency inventory (manual only)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inventory:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      CANDIDATE_SHA: 9937500b32460fc35b12d5f3e2b63c133127e525
+    steps:
+      - name: Confirm exact reviewed configuration and verify Gradle
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/gbc-evidence" "$RUNNER_TEMP/gbc-inventory"
+          evidence="$RUNNER_TEMP/gbc-evidence"
+          git init --quiet "$RUNNER_TEMP/gbc-source"
+          git -C "$RUNNER_TEMP/gbc-source" remote add origin https://github.com/Adrian-RB/gpt-browser-client.git
+          git -C "$RUNNER_TEMP/gbc-source" -c protocol.file.allow=never fetch --depth=1 origin "$CANDIDATE_SHA"
+          test "$(git -C "$RUNNER_TEMP/gbc-source" rev-parse FETCH_HEAD)" = "$CANDIDATE_SHA"
+          check_blob() { test "$(git -C "$RUNNER_TEMP/gbc-source" rev-parse "$CANDIDATE_SHA:$1")" = "$2"; }
+          check_blob app/build.gradle 6129eadc4214a3f16c1e2b9b1fed573d3902a34e
+          check_blob build.gradle 5a574e008903674d9ff506a2cc685f3b5a5e08a7
+          check_blob settings.gradle d9786e448e7fe74d985436ce188b0a241c418a43
+          check_blob gradle.properties 3c5e11311bd5f328c2ef0eef1cf06eda2eaf7eae
+          printf 'Candidate: %s\nWorkflow: %s\n' "$CANDIDATE_SHA" "$GITHUB_SHA" > "$evidence/identity.txt"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 2 --max-time 180 \
+            https://services.gradle.org/distributions/gradle-9.6.0-bin.zip -o "$RUNNER_TEMP/gradle.zip"
+          echo "bbaeb2fef8710818cf0e261201dab964c572f92b942812df0c3620d62a529a01  $RUNNER_TEMP/gradle.zip" | sha256sum --check
+          unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
+          test -x "$JAVA_HOME_17_X64/bin/java"
+          "$JAVA_HOME_17_X64/bin/java" -version 2>&1 | tee "$evidence/java.txt"
+          JAVA_HOME="$JAVA_HOME_17_X64" "$RUNNER_TEMP/gradle-9.6.0/bin/gradle" --version | tee "$evidence/gradle.txt"
+      - name: Inspect installed and available Android SDKs
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="$ANDROID_HOME"
+          manager="$sdk/cmdline-tools/latest/bin/sdkmanager"
+          if ! test -x "$manager"; then manager="$(command -v sdkmanager)"; fi
+          JAVA_HOME="$JAVA_HOME_17_X64" "$manager" --list --channel=0 > "$RUNNER_TEMP/gbc-evidence/sdk-list.txt"
+          grep -E 'Installed packages:|Available Packages:|platforms;android-37|build-tools;36\.0\.0' "$RUNNER_TEMP/gbc-evidence/sdk-list.txt" || true
+      - name: Resolve dependencies using an isolated inventory project
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/gbc-inventory"
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export GRADLE_USER_HOME="$RUNNER_TEMP/gbc-gradle-home"
+          cat > settings.gradle <<'EOF'
+          rootProject.name = 'gbc-dependency-inventory'
+          EOF
+          cat > build.gradle <<'EOF'
+          repositories {
+              google()
+              mavenCentral()
+              exclusiveContent {
+                  forRepository { maven { url = uri('https://maven.mozilla.org/maven2/') } }
+                  filter { includeGroup('org.mozilla.geckoview') }
+              }
+          }
+          def roots = [
+              pluginRuntime: ['com.android.application:com.android.application.gradle.plugin:9.4.0', 'com.android.tools.build:gradle:9.4.0'],
+              arm64Runtime: ['org.mozilla.geckoview:geckoview-arm64-v8a:161.0.20261118180411'],
+              x64Runtime: ['org.mozilla.geckoview:geckoview-x86_64:161.0.20261118180411'],
+              testRuntime: ['junit:junit:4.13.2']
+          ]
+          roots.each { name, coordinates ->
+              def conf = configurations.create(name)
+              conf.canBeConsumed = false
+              conf.canBeResolved = true
+              conf.attributes.attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage, Usage.JAVA_RUNTIME))
+              coordinates.each { dependencies.add(name, it) }
+          }
+          tasks.register('inventoryArtifacts') {
+              doLast {
+                  roots.keySet().each { name ->
+                      def conf = configurations.getByName(name)
+                      println("CONFIGURATION " + name)
+                      conf.incoming.resolutionResult.allComponents.each { component ->
+                          println("COMPONENT " + component.id.displayName)
+                      }
+                      conf.resolvedConfiguration.resolvedArtifacts.each { artifact ->
+                          println("ARTIFACT " + artifact.moduleVersion.id + " " + artifact.file.name)
+                      }
+                      conf.files.each { f -> println("RESOLVED " + f.name) }
+                  }
+              }
+          }
+          EOF
+          "$RUNNER_TEMP/gradle-9.6.0/bin/gradle" --no-daemon --console=plain \
+            --write-verification-metadata sha256 inventoryArtifacts 2>&1 | tee "$RUNNER_TEMP/gbc-evidence/resolution.txt"
+          test -s gradle/verification-metadata.xml
+          cp gradle/verification-metadata.xml "$RUNNER_TEMP/gbc-evidence/proposed-verification-metadata.xml"
+          echo "Generated checksums are proposed inventory only, not independently trusted."
+          echo "No Android plugin applied. No application compilation, lint, APK or emulator."
+      - name: Record exact GeckoView API signatures
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/gbc-evidence"
+          cache="$RUNNER_TEMP/gbc-gradle-home/caches/modules-2/files-2.1/org.mozilla.geckoview"
+          for abi in arm64-v8a x86_64; do
+            aar="$(find "$cache/geckoview-$abi/161.0.20261118180411" -type f -name '*.aar')"
+            test -f "$aar"
+            if [[ "$abi" == arm64-v8a ]]; then
+              hash=9c75e385ba4e266db6fab48384a205a17d01d90a0a060e24cd5b89a0949a2bab
+            else
+              hash=768a0aced5e205e161a0e7ff7437fb649dfe213848ca060c5244b3e133130627
+            fi
+            echo "$hash  $aar" | sha256sum --check
+            unzip -p "$aar" classes.jar > "$RUNNER_TEMP/gecko-$abi.jar"
+          done
+          jar="$RUNNER_TEMP/gecko-arm64-v8a.jar"
+          "$JAVA_HOME_17_X64/bin/jar" tf "$jar" | grep '^org/mozilla/geckoview/.*\.class$' > "$evidence/gecko-classes.txt"
+          for cls in GeckoRuntime GeckoRuntimeSettings GeckoSession GeckoSessionSettings GeckoView GeckoResult \
+            'GeckoSession$NavigationDelegate' 'GeckoSession$ProgressDelegate' 'GeckoSession$ContentDelegate' \
+            'GeckoSession$PromptDelegate' 'GeckoSession$PromptDelegate$FilePrompt' \
+            'GeckoSession$PermissionDelegate' 'GeckoSession$PermissionDelegate$ContentPermission' WebResponse WebRequestError; do
+            "$JAVA_HOME_17_X64/bin/javap" -public -classpath "$jar" "org.mozilla.geckoview.$cls"
+          done > "$evidence/gecko-api.txt"
+      - name: Preserve inventory evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: dependency-inventory-evidence
+          path: ${{ runner.temp }}/gbc-evidence/
+          if-no-files-found: error
+          retention-days: 7
