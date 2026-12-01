@@ -9,8 +9,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
-      CANDIDATE_SHA: 9937500b32460fc35b12d5f3e2b63c133127e525
-      CANDIDATE_TREE: 16becc76cf24ab57364cc9be02b5769eb54e544d
+      CANDIDATE_SHA: 518924bfd077ae30f36aefc8cdbdad289afbf5fe
+      CANDIDATE_TREE: ec5368e3e6a88b33f7f79f48f6b66198ab7f2d18
     steps:
       - name: Retrieve fixed reviewed plan and verified dependency metadata
         shell: bash
@@ -21,15 +21,15 @@ jobs:
           mkdir -p "$RUNNER_TEMP/gbc-v1-evidence"
           curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 2 --max-time 120 \
             -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
-            https://api.github.com/repos/Adrian-RB/gpt-browser-client/actions/artifacts/15527794002/zip \
+            https://api.github.com/repos/Adrian-RB/gpt-browser-client/actions/artifacts/15530744140/zip \
             -o "$RUNNER_TEMP/gbc-plan.zip"
-          echo "6617bbe325cbedb393f60ea2a324822508a38dab2bd706783a9b9cf76dbaefad  $RUNNER_TEMP/gbc-plan.zip" | sha256sum --check
+          echo "84d9f016713a7d10d493eba5ab336cac1385b116f5c451c507672af3a384b131  $RUNNER_TEMP/gbc-plan.zip" | sha256sum --check
           for file in verification-metadata.xml ordered-tasks.txt flags.txt identity.txt java.txt sdk.txt; do
             unzip -p "$RUNNER_TEMP/gbc-plan.zip" "$file" > "$RUNNER_TEMP/gbc-v1-evidence/reviewed-$file"
           done
           echo "154da71a9a457a630499ffe17b385ca2d5e3ab832a1a0fa68f9aadb205a7882e  $RUNNER_TEMP/gbc-v1-evidence/reviewed-verification-metadata.xml" | sha256sum --check
           echo "5d8f2e380d6f5ebb530dd1bde4675d4c436a622ce59677c7542ed2385f308f81  $RUNNER_TEMP/gbc-v1-evidence/reviewed-ordered-tasks.txt" | sha256sum --check
-          echo "7f816cec69d1661bed5ac7f6a9c7bbf63311de8c8c8a682221dd41ef56fd778a  $RUNNER_TEMP/gbc-v1-evidence/reviewed-flags.txt" | sha256sum --check
+          echo "9a20a23819d08ff74a542ab45591f659e4ba7c14795d45969f566b7e7dd3399a  $RUNNER_TEMP/gbc-v1-evidence/reviewed-flags.txt" | sha256sum --check
       - name: Prepare exact checkout and toolchain
         shell: bash
         run: |
