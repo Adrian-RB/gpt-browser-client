@@ -1,6 +1,6 @@
 # Codebase map
 
-Baseline README-only. Establishment adds documentation and VERSION; no Android source, tests, executable entrypoint, database or workflow.
+Baseline README-only. Current tree contains documentation and VERSION; no Android source, tests, executable entrypoint, database or workflow.
 
 | Path | Responsibility |
 |---|---|
@@ -13,6 +13,7 @@ Baseline README-only. Establishment adds documentation and VERSION; no Android s
 | ANDROID_RUNBOOK.md | Android execution prerequisites |
 | ROADMAP.md | Active milestones |
 | DEPENDENCY_MAP.md | Dependency state |
+| design/V0.0.1_GECKOVIEW_FEASIBILITY.md | Approved feasibility requirements and acceptance |
 | history/INDEX.md | Evidence index |
 
 Update against actual source when responsibilities change. No invented implementation paths or tests.
