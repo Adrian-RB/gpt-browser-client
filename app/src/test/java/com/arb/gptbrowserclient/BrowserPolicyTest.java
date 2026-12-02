@@ -25,4 +25,11 @@ public class BrowserPolicyTest {
     @Test public void hostDoesNotIncludePrivatePath(){
         assertEquals("chatgpt.com",BrowserPolicy.host("https://chatgpt.com/c/private?token=secret"));
     }
+    @Test public void detachedSessionAllowsOnlyExistingServicePolicy(){
+        assertTrue(BrowserPolicy.allowedWhileDetached("https://chatgpt.com/"));
+        assertTrue(BrowserPolicy.allowedWhileDetached("https://auth.openai.com/"));
+        assertFalse(BrowserPolicy.allowedWhileDetached("https://example.invalid/"));
+        assertFalse(BrowserPolicy.allowedWhileDetached("http://chatgpt.com/"));
+        assertFalse(BrowserPolicy.allowedWhileDetached("https://chatgpt.com.evil.invalid/"));
+    }
 }

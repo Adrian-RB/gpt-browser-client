@@ -15,7 +15,8 @@ final class DiagnosticStore {
     }
     private boolean owned(String name){return name.matches(ID+"\\.(?:gbc|txt)")||name.matches(ID+"-[0-9]+\\.tmp");}
     private File[] records() throws IOException{
-        if(!directory.exists())return new File[0];
+        if(Files.notExists(directory.toPath(),LinkOption.NOFOLLOW_LINKS))return new File[0];
+        if(!Files.isDirectory(directory.toPath(),LinkOption.NOFOLLOW_LINKS))throw new IOException("Diagnostic store unavailable");
         File[] files=directory.listFiles((dir,name)->owned(name));
         if(files==null)throw new IOException("Diagnostic store unavailable");
         Arrays.sort(files,Comparator.comparingLong(File::lastModified).reversed().thenComparing(File::getName));

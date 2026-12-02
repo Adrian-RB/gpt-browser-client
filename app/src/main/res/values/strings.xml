@@ -24,7 +24,6 @@
     <string name="file_saved">File saved</string>
     <string name="error_summary">%1$s — %2$s\n%3$s\n%4$s</string>
     <string name="history_unavailable">Diagnostic history could not be saved; copy the in-memory report.</string>
-    <string name="error_summary_unsaved">%1$s — %2$s. %3$s</string>
     <string name="continue_action">Continue</string>
     <string name="cancel">Cancel</string>
     <string name="host_security">%1$s — %2$s</string>

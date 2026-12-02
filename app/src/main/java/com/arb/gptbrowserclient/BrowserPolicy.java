@@ -29,6 +29,7 @@ final class BrowserPolicy {
             || host.equals("login.microsoftonline.com") || host.equals("login.live.com")) return Decision.ALLOW;
         return Decision.CONFIRM;
     }
+    static boolean allowedWhileDetached(String value){return decide(value)==Decision.ALLOW;}
     // Diagnostics never receive the URL, hostname, query, or page contents.
     static boolean isServiceHost(String value) {
         String host = host(value);

@@ -12,12 +12,14 @@ final class DiagnosticEvent {
         INIT_FAILED("GV-INIT","Browser initialization failed","The browser could not start.","Restart the app; if the issue recurs, copy this report.","Critical","Browser","Unknown","Not applicable","Unknown"),
         PAGE_FAILED("GV-LOAD","Page load failed","Gecko reported an unsuccessful load. The cause is unknown.","Check the connection; reconcile uncertain website actions before Reload.","Error","Browser","Unknown","Unknown","Unknown"),
         UNSAFE_NAVIGATION("GV-NAV","Navigation prevented","The destination did not meet the supported HTTPS navigation policy.","Return to ChatGPT or use a supported secure link.","Warning","Browser","Preserved","Not applicable","Not applicable"),
+        DETACHED_NAVIGATION("GV-DETACHED-NAV","Navigation needs an active window","An external destination was not opened while the browser window was unavailable.","Return to the browser and choose the link again if needed.","Warning","Browser","Preserved","Not applicable","Not applicable"),
         EXTERNAL_OPEN_FAILED("GV-EXTERNAL","External browser unavailable","The external browser could not be opened.","Open the destination separately in a regular browser.","Error","Browser","Preserved","Not applicable","Safe"),
         POPUP_LIMIT("GV-POPUP","Temporary window unavailable","Another temporary window is active.","Close that window before continuing.","Warning","Browser","Preserved","Unknown","Unknown"),
         APP_CRASH("GV-APP-CRASH","Previous application crash","An uncaught Java exception was observed.","Check whether the previous website action completed before retrying.","Critical","Browser","Unknown","Unknown","Unknown"),
         PROCESS_FAILED("GV-PROCESS","Browser process stopped","Gecko reported a crash or process kill.","Reopen the browser; do not automatically resend messages.","Critical","Browser","Unknown","Unknown","Unknown"),
         PICKER_FAILED("GV-PICKER","File selection failed","The file operation could not start or complete.","Select a file again after checking permissions.","Error","Files and permissions","Unknown","Unknown","Unknown"),
-        FILE_INTERRUPTED("GV-FILE-INTERRUPTED","File operation interrupted","The pending selection or transfer was interrupted; a destination may be incomplete.","Check the destination or website state before retrying.","Warning","Files and permissions","Unknown","Unknown","Unknown"),
+        PENDING_UNAVAILABLE("GV-PENDING","Pending operation could not be reconciled","A safe local interruption marker could not be saved, read or settled. The previous outcome may be unknown.","Inspect the destination and Diagnostics; restart the app before explicitly retrying.","Error","Diagnostics","Unknown","Unknown","Unknown"),
+        FILE_INTERRUPTED("GV-FILE-INTERRUPTED","File operation interrupted","A pending selection or transfer was interrupted or not reconciled; its outcome is unknown.","Check the destination or website state before retrying.","Warning","Files and permissions","Unknown","Unknown","Unknown"),
         DOWNLOAD_FAILED("GV-DOWNLOAD","Download failed","The file was not confirmed saved; a partial destination may remain.","Check storage access and the destination before retrying.","Error","Files and permissions","Unknown","Not applicable","Unknown"),
         PERMISSION_DENIED("GV-PERMISSION","Permission not granted","The requested access was not granted.","Use a supported browser action; sensitive permissions are unavailable in this milestone.","Warning","Files and permissions","Preserved","Not applicable","Not applicable"),
         COPY_FAILED("GV-COPY","Copy failed","The clipboard operation did not complete.","Select the report manually or export it.","Error","Diagnostics","Failed","Not applicable","Safe"),
@@ -137,6 +139,10 @@ final class DiagnosticEvent {
             }
         }catch(RuntimeException ignored){}
         return new DiagnosticEvent(kind,null,null,null,UUID.randomUUID().toString(),Instant.now(),type,SafeMessage.of(failure),causes,frames);
+    }
+    static DiagnosticEvent engineFailure(Kind kind,int code,int category,Throwable failure){
+        DiagnosticEvent captured=failure(kind,failure);
+        return new DiagnosticEvent(kind,code,category,null,captured.id,captured.time,captured.exception,captured.safeMessage,captured.causes,captured.frames);
     }
     static DiagnosticEvent httpFailure(Kind kind,int status){
         return new DiagnosticEvent(kind,null,null,status,UUID.randomUUID().toString(),Instant.now(),ExceptionType.UNAVAILABLE,SafeMessage.UNAVAILABLE,Collections.emptyList(),Collections.emptyList());

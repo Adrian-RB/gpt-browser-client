@@ -28,13 +28,27 @@ final class BrowserFiles {
     private FilePrompt prompt;private GeckoResult<PromptResponse> pending;
     private InputStream download;private volatile boolean closed;private boolean saving;
     private final AtomicBoolean cancelled=new AtomicBoolean();
+    private DiagnosticReport marker;
     BrowserFiles(Activity activity,DiagnosticHistory history,Consumer<DiagnosticEvent> errors,java.util.function.BiConsumer<DiagnosticReport,Boolean> recorded,Runnable saved){
         this.activity=activity;this.history=history;this.errors=errors;this.recorded=recorded;this.saved=saved;
     }
     private boolean busy(){return pending!=null||download!=null||saving||closed||TRANSFERRING.get();}
     private void error(DiagnosticEvent.Kind k){errors.accept(new DiagnosticEvent(k));}
+    private boolean begin(){
+        marker=history.beginPending(PendingOperations.Slot.FILE);
+        if(marker==null){error(DiagnosticEvent.Kind.PENDING_UNAVAILABLE);return false;}return true;
+    }
+    private void settle(boolean confirmed){
+        DiagnosticReport old=marker;marker=null;
+        if(confirmed&&!history.finishPending(PendingOperations.Slot.FILE,old))error(DiagnosticEvent.Kind.PENDING_UNAVAILABLE);
+    }
+    private void pendingFailure(DiagnosticEvent event){
+        DiagnosticReport report=history.capture(event);boolean persisted=history.record(report);
+        settle(persisted);recorded.accept(report,persisted);
+    }
     GeckoResult<PromptResponse> select(FilePrompt request){
         if(busy()){error(DiagnosticEvent.Kind.PICKER_FAILED);return GeckoResult.fromValue(request.dismiss());}
+        if(!begin())return GeckoResult.fromValue(request.dismiss());
         history.note(DiagnosticEvent.Operation.FILE_OPERATION_STARTED);
         prompt=request;pending=new GeckoResult<>();GeckoResult<PromptResponse> result=pending;
         try{
@@ -43,7 +57,7 @@ final class BrowserFiles {
             if(request.mimeTypes!=null&&request.mimeTypes.length>0)intent.putExtra(Intent.EXTRA_MIME_TYPES,request.mimeTypes);
             intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,request.type==FilePrompt.Type.MULTIPLE);
             activity.startActivityForResult(intent,PICK);
-        }catch(RuntimeException failure){dismiss();errors.accept(DiagnosticEvent.failure(DiagnosticEvent.Kind.PICKER_FAILED,failure));}
+        }catch(RuntimeException failure){dismiss();pendingFailure(DiagnosticEvent.failure(DiagnosticEvent.Kind.PICKER_FAILED,failure));}
         return result;
     }
     void save(WebResponse response){
@@ -54,40 +68,42 @@ final class BrowserFiles {
             else error(DiagnosticEvent.Kind.DOWNLOAD_FAILED);
             return;
         }
+        if(!begin()){closeStream(body);return;}
         history.note(DiagnosticEvent.Operation.FILE_OPERATION_STARTED);download=body;
         try{
             String mime=FileTransfer.mime(response.headers.get("content-type"));
             Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT);intent.addCategory(Intent.CATEGORY_OPENABLE);
             intent.setType(mime);intent.putExtra(Intent.EXTRA_TITLE,FileTransfer.name(response.headers.get("content-disposition"),mime));
             activity.startActivityForResult(intent,SAVE);
-        }catch(RuntimeException failure){closeStream(download);download=null;errors.accept(DiagnosticEvent.failure(DiagnosticEvent.Kind.DOWNLOAD_FAILED,failure));}
+        }catch(RuntimeException failure){closeStream(download);download=null;pendingFailure(DiagnosticEvent.failure(DiagnosticEvent.Kind.DOWNLOAD_FAILED,failure));}
     }
     void result(int code,int outcome,Intent data){
         if(code==PICK){
             if(pending==null){if(outcome==Activity.RESULT_OK)error(DiagnosticEvent.Kind.FILE_INTERRUPTED);return;}
-            if(outcome!=Activity.RESULT_OK){dismiss();history.note(DiagnosticEvent.Operation.FILE_CANCELLED);return;}
-            if(data==null){dismiss();error(DiagnosticEvent.Kind.PICKER_FAILED);return;}
+            if(outcome!=Activity.RESULT_OK){dismiss();history.note(DiagnosticEvent.Operation.FILE_CANCELLED);settle(true);return;}
+            if(data==null){dismiss();pendingFailure(new DiagnosticEvent(DiagnosticEvent.Kind.PICKER_FAILED));return;}
             ArrayList<Uri> uris=new ArrayList<>();ClipData clips=data.getClipData();
             if(clips!=null){for(int i=0;i<clips.getItemCount();i++)uris.add(clips.getItemAt(i).getUri());}
             else if(data.getData()!=null)uris.add(data.getData());
             if(uris.isEmpty()||uris.stream().anyMatch(u->u==null||!"content".equals(u.getScheme()))||
-                (prompt.type!=FilePrompt.Type.MULTIPLE&&uris.size()!=1)){dismiss();error(DiagnosticEvent.Kind.PICKER_FAILED);return;}
+                (prompt.type!=FilePrompt.Type.MULTIPLE&&uris.size()!=1)){dismiss();pendingFailure(new DiagnosticEvent(DiagnosticEvent.Kind.PICKER_FAILED));return;}
             try{
                 PromptResponse response=prompt.type==FilePrompt.Type.MULTIPLE
                     ?prompt.confirm(activity.getApplicationContext(),uris.toArray(new Uri[0]))
                     :prompt.confirm(activity.getApplicationContext(),uris.get(0));
                 GeckoResult<PromptResponse> result=pending;prompt=null;pending=null;result.complete(response);
                 // File selection is not proof that the website completed an upload.
-                history.note(DiagnosticEvent.Operation.FILE_OPERATION_COMPLETED);
-            }catch(RuntimeException failure){dismiss();errors.accept(DiagnosticEvent.failure(DiagnosticEvent.Kind.PICKER_FAILED,failure));}
+                history.note(DiagnosticEvent.Operation.FILE_OPERATION_COMPLETED);settle(true);
+            }catch(RuntimeException failure){dismiss();pendingFailure(DiagnosticEvent.failure(DiagnosticEvent.Kind.PICKER_FAILED,failure));}
         }else if(code==SAVE){
             if(download==null){if(outcome==Activity.RESULT_OK)error(DiagnosticEvent.Kind.FILE_INTERRUPTED);return;}
             InputStream body=download;download=null;Uri destination=data==null?null:data.getData();
-            if(outcome!=Activity.RESULT_OK){closeStream(body);history.note(DiagnosticEvent.Operation.FILE_CANCELLED);return;}
+            if(outcome!=Activity.RESULT_OK){closeStream(body);history.note(DiagnosticEvent.Operation.FILE_CANCELLED);settle(true);return;}
             if(destination==null||!"content".equals(destination.getScheme())||!TRANSFERRING.compareAndSet(false,true)){
-                closeStream(body);error(DiagnosticEvent.Kind.DOWNLOAD_FAILED);return;
+                closeStream(body);pendingFailure(new DiagnosticEvent(DiagnosticEvent.Kind.DOWNLOAD_FAILED));return;
             }
             saving=true;cancelled.set(false);
+            DiagnosticReport operation=marker;marker=null;
             DiagnosticHistory retained=history;AtomicBoolean cancel=cancelled;
             android.content.ContentResolver resolver=activity.getApplicationContext().getContentResolver();
             WeakReference<BrowserFiles> owner=new WeakReference<>(this);
@@ -101,14 +117,21 @@ final class BrowserFiles {
                 }catch(Exception failure){
                     closeQuietly(body);
                     failed=DiagnosticEvent.failure(cancel.get()?DiagnosticEvent.Kind.FILE_INTERRUPTED:DiagnosticEvent.Kind.DOWNLOAD_FAILED,failure);
+                }
+                // Persist regardless of Activity lifetime, then settle the exact marker.
+                DiagnosticReport result=failed==null?null:retained.capture(failed);boolean persisted=false;
+                try{
+                    if(result!=null)persisted=retained.record(result);
+                    else retained.note(DiagnosticEvent.Operation.FILE_OPERATION_COMPLETED);
+                    if((result==null||persisted)&&!retained.finishPending(PendingOperations.Slot.FILE,operation)){
+                        result=retained.capture(new DiagnosticEvent(DiagnosticEvent.Kind.PENDING_UNAVAILABLE));
+                        persisted=retained.record(result);
+                    }
                 }finally{TRANSFERRING.set(false);}
-                // Persist regardless of Activity lifetime. A destroyed Activity is never required for error capture.
-                DiagnosticReport result=failed==null?null:retained.capture(failed);
-                boolean persisted=result!=null&&retained.record(result);
-                if(result==null)retained.note(DiagnosticEvent.Operation.FILE_OPERATION_COMPLETED);
+                final DiagnosticReport completedReport=result;final boolean stored=persisted;
                 new Handler(Looper.getMainLooper()).post(()->{
                     BrowserFiles f=owner.get();if(f==null||f.closed)return;f.saving=false;
-                    if(result!=null)f.recorded.accept(result,persisted);else f.saved.run();
+                    if(completedReport!=null)f.recorded.accept(completedReport,stored);else f.saved.run();
                 });
             });
         }
@@ -120,9 +143,10 @@ final class BrowserFiles {
     }
     void close(){
         if(closed)return;closed=true;
-        boolean interrupted=pending!=null||download!=null||saving;
+        boolean interrupted=pending!=null||download!=null;
         cancelled.set(true);dismiss();closeStream(download);download=null;
-        if(interrupted){history.note(DiagnosticEvent.Operation.FILE_INTERRUPTED);history.record(DiagnosticEvent.Kind.FILE_INTERRUPTED);}
+        if(interrupted){history.note(DiagnosticEvent.Operation.FILE_INTERRUPTED);pendingFailure(new DiagnosticEvent(DiagnosticEvent.Kind.FILE_INTERRUPTED));}
+        // In-flight worker settles its own marker; abrupt process death leaves it for restart.
     }
     private void closeStream(InputStream stream){
         if(stream!=null)try{stream.close();}catch(IOException failure){history.record(DiagnosticEvent.failure(DiagnosticEvent.Kind.FILE_INTERRUPTED,failure));}

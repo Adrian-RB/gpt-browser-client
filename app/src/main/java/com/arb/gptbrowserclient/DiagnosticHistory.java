@@ -7,9 +7,33 @@ import java.util.*;
 /** Shared application-scope reporter. No Activity or website data retained. */
 final class DiagnosticHistory {
     private final DiagnosticStore store;
+    private final PendingOperations pending;
     private final ArrayDeque<DiagnosticEvent.Operation> trail=new ArrayDeque<>();
     private DiagnosticReport fallback;
-    DiagnosticHistory(Context context){store=new DiagnosticStore(new File(context.getNoBackupFilesDir(),"diagnostics"));}
+    DiagnosticHistory(Context context){
+        store=new DiagnosticStore(new File(context.getNoBackupFilesDir(),"diagnostics"));
+        pending=new PendingOperations(new File(context.getNoBackupFilesDir(),"pending-operations"));
+    }
+    synchronized DiagnosticReport beginPending(PendingOperations.Slot slot){
+        DiagnosticReport report=capture(new DiagnosticEvent(slot.failure));
+        return pending.begin(slot,report)?report:null;
+    }
+    synchronized boolean finishPending(PendingOperations.Slot slot,DiagnosticReport expected){
+        return pending.finish(slot,expected);
+    }
+    synchronized void recoverPending(){
+        for(PendingOperations.Slot slot:PendingOperations.Slot.values()){
+            try{
+                DiagnosticReport report=pending.read(slot);
+                if(report!=null){
+                    boolean expired=!DiagnosticRetention.keep(report.event.time.toEpochMilli(),report.encode().length,0,0,System.currentTimeMillis());
+                    // Do not retain an expired report; record the currently observed unresolved marker.
+                    boolean saved=expired?record(DiagnosticEvent.Kind.PENDING_UNAVAILABLE):record(report);
+                    if(saved&&!pending.finish(slot,report))record(DiagnosticEvent.Kind.HISTORY_FAILED);
+                }
+            }catch(Exception failure){record(DiagnosticEvent.failure(DiagnosticEvent.Kind.HISTORY_FAILED,failure));}
+        }
+    }
     synchronized void note(DiagnosticEvent.Operation operation){
         if(trail.size()==20)trail.removeFirst();trail.addLast(operation);
     }

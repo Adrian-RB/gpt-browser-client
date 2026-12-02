@@ -13,7 +13,7 @@ public final class BrowserApplication extends Application {
     @Override public void onCreate(){
         super.onCreate();history=new DiagnosticHistory(this);
         marker=new AtomicFile(new File(getNoBackupFilesDir(),"previous-crash-v2.marker"));
-        recoverCrash();installCrashMarker();
+        recoverCrash();history.recoverPending();installCrashMarker();
     }
     DiagnosticHistory diagnostics(){return history;}
     private void recoverCrash(){

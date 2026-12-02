@@ -13,6 +13,7 @@ Application source is isolated; main has docs and authorized manual verification
 | ../app/src/main/java/com/arb/gptbrowserclient/BrowserSessions.java | Gecko runtime, Activity ownership, primary/popup sessions |
 | ../app/src/main/java/com/arb/gptbrowserclient/BrowserState.java | Session-specific navigation/loading/security state |
 | ../app/src/main/java/com/arb/gptbrowserclient/BrowserPolicy.java | Navigation decisions |
+| ../app/src/main/java/com/arb/gptbrowserclient/DetachedBrowser.java | Activity-free delegates preserve navigation boundary and observed state |
 | ../app/src/main/java/com/arb/gptbrowserclient/BrowserPrompts.java | Website prompts and external handoff |
 | ../app/src/main/java/com/arb/gptbrowserclient/BrowserFiles.java | Owner file selection, transfer, failure capture |
 | ../app/src/main/java/com/arb/gptbrowserclient/FileTransfer.java | Safe metadata and stream transfer |
@@ -21,6 +22,8 @@ Application source is isolated; main has docs and authorized manual verification
 | ../app/src/main/java/com/arb/gptbrowserclient/DiagnosticHistory.java | App-scope reporting and operation history |
 | ../app/src/main/java/com/arb/gptbrowserclient/DiagnosticStore.java | Atomic bounded validated persistence |
 | ../app/src/main/java/com/arb/gptbrowserclient/DiagnosticRetention.java | Age/count/byte boundaries |
+| ../app/src/main/java/com/arb/gptbrowserclient/PendingOperations.java | Bounded typed interruption markers |
+| ../app/src/main/java/com/arb/gptbrowserclient/DiagnosticActions.java | Exact selected report copy boundary |
 | ../app/src/main/java/com/arb/gptbrowserclient/DiagnosticScreen.java | History/filter/frequency/selection/copy/export |
 | ../app/src/main/res/ | Layout, native resources, icon, backup exclusions |
 | ../app/src/test/ | Synthetic Java tests; exact corrected run pending |

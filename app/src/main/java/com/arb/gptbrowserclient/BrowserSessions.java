@@ -20,7 +20,15 @@ final class BrowserSessions {
     }
     static boolean owns(BrowserActivity candidate){return owner.get()==candidate;}
     static void release(BrowserActivity candidate){
-        if(owns(candidate)){clearDelegates();owner.clear();}
+        if(owns(candidate)){
+            DiagnosticHistory history=((BrowserApplication)candidate.getApplication()).diagnostics();
+            owner.clear();
+            if(primary!=null)DetachedBrowser.bind(primary,state(primary),history,()->{});
+            if(popup!=null){
+                GeckoSession child=popup;
+                DetachedBrowser.bind(child,state(child),history,()->{if(isPopup(child))closePopup();});
+            }
+        }
     }
     static GeckoRuntime runtime(Context context){
         if(runtime==null)runtime=GeckoRuntime.create(context.getApplicationContext());
@@ -60,6 +68,5 @@ final class BrowserSessions {
         session.setNavigationDelegate(null);session.setProgressDelegate(null);session.setContentDelegate(null);
         session.setPromptDelegate(null);session.setPermissionDelegate(null);
     }
-    private static void clearDelegates(){clear(primary);clear(popup);}
     private BrowserSessions(){}
 }

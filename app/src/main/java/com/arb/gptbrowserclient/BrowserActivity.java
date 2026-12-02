@@ -95,8 +95,8 @@ public final class BrowserActivity extends Activity {
             }
             @Override public GeckoResult<String> onLoadError(GeckoSession s,String uri,org.mozilla.geckoview.WebRequestError error){
                 if(live()){reportedLoadErrors.add(s);BrowserSessions.state(s).stop(false);
-                    report(new DiagnosticEvent(DiagnosticEvent.Kind.PAGE_FAILED,error.code,error.category));render(s);}
-                return null; // Gecko's ordinary error page and certificate policy remain intact.
+                    report(DiagnosticEvent.engineFailure(DiagnosticEvent.Kind.PAGE_FAILED,error.code,error.category,error));render(s);}
+                return null; // Halt failed navigation; the native error banner provides recovery. No certificate exception.
             }
             @Override public void onCanGoBack(GeckoSession s,boolean can){if(live()){BrowserSessions.state(s).back=can;render(s);}}
             @Override public void onCanGoForward(GeckoSession s,boolean can){if(live()){BrowserSessions.state(s).forward=can;render(s);}}

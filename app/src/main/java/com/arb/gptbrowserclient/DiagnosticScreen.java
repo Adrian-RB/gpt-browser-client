@@ -27,7 +27,7 @@ final class DiagnosticScreen {
     private final Activity activity;
     private final DiagnosticHistory history;
     private final Consumer<DiagnosticEvent> errors;
-    private String pendingExport;
+    private String pendingExport;private DiagnosticReport pendingMarker;
     private AlertDialog dialog;
     private boolean closed;
     DiagnosticScreen(Activity activity,DiagnosticHistory history,Consumer<DiagnosticEvent> errors){
@@ -88,39 +88,52 @@ final class DiagnosticScreen {
     void copyOccurrence(String text){if(text!=null&&!copy(text))preview(text);}
     private boolean copy(String text){
         try{
-            if(text.getBytes(StandardCharsets.UTF_8).length>500000)throw new IllegalStateException("Large report");
-            ClipboardManager clipboard=activity.getSystemService(ClipboardManager.class);
-            ClipData clip=ClipData.newPlainText("Sanitized diagnostic report",text);
-            PersistableBundle extras=new PersistableBundle();extras.putBoolean("android.content.extra.IS_SENSITIVE",true);
-            clip.getDescription().setExtras(extras);clipboard.setPrimaryClip(clip);
+            DiagnosticActions.copy(text,value->{
+                ClipboardManager clipboard=activity.getSystemService(ClipboardManager.class);
+                ClipData clip=ClipData.newPlainText("Sanitized diagnostic report",value);
+                PersistableBundle extras=new PersistableBundle();extras.putBoolean("android.content.extra.IS_SENSITIVE",true);
+                clip.getDescription().setExtras(extras);clipboard.setPrimaryClip(clip);
+            });
             Toast.makeText(activity,R.string.copied,Toast.LENGTH_SHORT).show();return true;
         }catch(RuntimeException e){errors.accept(DiagnosticEvent.failure(DiagnosticEvent.Kind.COPY_FAILED,e));Toast.makeText(activity,R.string.copy_failed,Toast.LENGTH_LONG).show();return false;}
     }
     private void export(String text){
         if(pendingExport!=null||EXPORTING.get()){Toast.makeText(activity,R.string.export_busy,Toast.LENGTH_SHORT).show();return;}
+        pendingMarker=history.beginPending(PendingOperations.Slot.EXPORT);
+        if(pendingMarker==null){errors.accept(new DiagnosticEvent(DiagnosticEvent.Kind.PENDING_UNAVAILABLE));return;}
         pendingExport=text;
         try{
             Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT);intent.addCategory(Intent.CATEGORY_OPENABLE);intent.setType("text/plain");
             intent.putExtra(Intent.EXTRA_TITLE,"gpt-browser-diagnostics.txt");activity.startActivityForResult(intent,EXPORT);
-        }catch(RuntimeException e){pendingExport=null;errors.accept(DiagnosticEvent.failure(DiagnosticEvent.Kind.EXPORT_FAILED,e));}
+        }catch(RuntimeException e){pendingExport=null;pendingFailure(DiagnosticEvent.failure(DiagnosticEvent.Kind.EXPORT_FAILED,e),pendingMarker);pendingMarker=null;}
+    }
+    private void pendingFailure(DiagnosticEvent event,DiagnosticReport marker){
+        DiagnosticReport report=history.capture(event);
+        boolean stored=history.record(report);
+        if(stored&&!history.finishPending(PendingOperations.Slot.EXPORT,marker))history.record(DiagnosticEvent.Kind.PENDING_UNAVAILABLE);
+        if(!closed)preview(report.text());
     }
     boolean result(int request,int outcome,Intent data){
         if(request!=EXPORT)return false;
-        String text=pendingExport;pendingExport=null;
-        if(outcome!=Activity.RESULT_OK)return true;
+        String text=pendingExport;pendingExport=null;DiagnosticReport marker=pendingMarker;pendingMarker=null;
+        if(outcome!=Activity.RESULT_OK){if(!history.finishPending(PendingOperations.Slot.EXPORT,marker))errors.accept(new DiagnosticEvent(DiagnosticEvent.Kind.PENDING_UNAVAILABLE));return true;}
         if(text==null||data==null||data.getData()==null||!"content".equals(data.getData().getScheme())||!EXPORTING.compareAndSet(false,true)){
-            errors.accept(new DiagnosticEvent(DiagnosticEvent.Kind.EXPORT_FAILED));return true;
+            pendingFailure(new DiagnosticEvent(DiagnosticEvent.Kind.EXPORT_FAILED),marker);return true;
         }
         android.net.Uri uri=data.getData();
         android.content.ContentResolver resolver=activity.getApplicationContext().getContentResolver();
         DiagnosticHistory retained=history;WeakReference<DiagnosticScreen> owner=new WeakReference<>(this);
         WRITER.execute(()->{
             DiagnosticReport failed=null;boolean stored=false;
-            try(OutputStream stream=resolver.openOutputStream(uri,"w")){
-                if(stream==null)throw new java.io.IOException("Unavailable");
-                stream.write(text.getBytes(StandardCharsets.UTF_8));stream.flush();
+            try{
+                FileTransfer.transfer(new java.io.ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_8)),resolver.openOutputStream(uri,"w"),()->false);
             }catch(Exception failure){
                 failed=retained.capture(DiagnosticEvent.failure(DiagnosticEvent.Kind.EXPORT_FAILED,failure));stored=retained.record(failed);
+            }
+            try{
+                if((failed==null||stored)&&!retained.finishPending(PendingOperations.Slot.EXPORT,marker)){
+                    failed=retained.capture(new DiagnosticEvent(DiagnosticEvent.Kind.PENDING_UNAVAILABLE));stored=retained.record(failed);
+                }
             }finally{EXPORTING.set(false);}
             DiagnosticReport report=failed;boolean persisted=stored;
             new Handler(Looper.getMainLooper()).post(()->{
@@ -140,7 +153,7 @@ final class DiagnosticScreen {
     }
     void close(){
         closed=true;
-        if(pendingExport!=null){pendingExport=null;history.record(DiagnosticEvent.Kind.EXPORT_FAILED);}
+        if(pendingExport!=null){pendingExport=null;pendingFailure(new DiagnosticEvent(DiagnosticEvent.Kind.EXPORT_FAILED),pendingMarker);pendingMarker=null;}
         if(dialog!=null)dialog.dismiss();
     }
 }
