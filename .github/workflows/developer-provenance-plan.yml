@@ -8,8 +8,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
-      CANDIDATE_SHA: da31708cd7fe4058c80c2f26fc64f687ef1f574e
-      CANDIDATE_TREE: 641d754fc293f07549adfc8344b933bef0613df9
+      CANDIDATE_SHA: 75d4b5b4ad8aa97d5eed20dbb3ae215c7aa371fe
+      CANDIDATE_TREE: d19aa0254a233a8203c76fdf5e9b15faadfc0430
     steps:
       - name: Prepare exact reviewed source, committed verification metadata and toolchain
         shell: bash
