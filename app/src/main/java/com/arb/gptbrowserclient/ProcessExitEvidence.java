@@ -61,6 +61,7 @@ final class ProcessExitEvidence {
         }catch(RuntimeException unavailable){history.record(DiagnosticEvent.failure(DiagnosticEvent.Kind.HISTORY_FAILED,unavailable));}
     }
     private static boolean record(DiagnosticHistory history,ApplicationExitInfo exit,boolean main,DiagnosticEvent.Kind kind,String id){
+        if(Build.VERSION.SDK_INT<30)return false; // Defensive API guard, also establishes the lint contract.
         DiagnosticEvent event=id==null?new DiagnosticEvent(kind):new DiagnosticEvent(kind,null,null,id,Instant.now());
         // Zero memory is OS-unavailable; it is not proof that the process used no memory.
         DiagnosticContext.Exit detail=new DiagnosticContext.Exit(Instant.ofEpochMilli(exit.getTimestamp()),main,exit.getReason(),exit.getStatus(),
