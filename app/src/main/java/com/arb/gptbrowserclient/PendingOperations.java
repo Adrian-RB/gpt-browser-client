@@ -29,13 +29,36 @@ final class PendingOperations {
         }catch(Exception failure){return false;}
         finally{try{Files.deleteIfExists(temp);}catch(IOException ignored){}}
     }
+    /** Confirmed invalid content, distinct from unreadable storage or an unexpected file type. */
+    static final class InvalidMarker extends IOException {
+        InvalidMarker(){super("Invalid pending marker content");}
+    }
     DiagnosticReport read(Slot slot)throws IOException{
         Path file=directory.resolve(slot.filename);
         if(Files.notExists(file,LinkOption.NOFOLLOW_LINKS))return null;
-        if(!Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS)||Files.size(file)>DiagnosticReport.MAX_RECORD_BYTES)throw new IOException("Invalid pending marker");
-        DiagnosticReport report=DiagnosticReport.decode(Files.readAllBytes(file));
-        if(report.event.kind!=slot.failure)throw new IOException("Invalid pending operation");
+        java.nio.file.attribute.BasicFileAttributes attributes=
+            Files.readAttributes(file,java.nio.file.attribute.BasicFileAttributes.class,LinkOption.NOFOLLOW_LINKS);
+        if(!attributes.isRegularFile())throw new IOException("Unexpected marker file type");
+        if(attributes.size()>DiagnosticReport.MAX_RECORD_BYTES)throw new InvalidMarker();
+        byte[] bytes=Files.readAllBytes(file); // Private directory, single process; startup runs before any operations.
+        DiagnosticReport report;
+        try{report=DiagnosticReport.decode(bytes);}catch(IOException invalid){throw new InvalidMarker();}
+        if(report.event.kind!=slot.failure)throw new InvalidMarker();
         return report;
+    }
+    /** Startup only, before workers/pickers can exist. Never repair a valid or merely unreadable marker.
+     * Preserve a durable sanitized notice before removing only the confirmed invalid private record.
+     */
+    boolean repairInvalidAtStartup(Slot slot,java.util.function.BooleanSupplier persistNotice){
+        try{
+            try{read(slot);return false;}catch(InvalidMarker confirmed){}
+            if(!persistNotice.getAsBoolean())return false;
+            // Recheck validity before deletion; do not remove a valid replacement or unknown file type.
+            try{read(slot);return false;}catch(InvalidMarker confirmed){}
+            Path file=directory.resolve(slot.filename);
+            Files.delete(file);
+            return Files.notExists(file,LinkOption.NOFOLLOW_LINKS);
+        }catch(Exception failure){return false;}
     }
     boolean finish(Slot slot,DiagnosticReport expected){
         if(expected==null)return true;

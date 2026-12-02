@@ -31,6 +31,12 @@ final class DiagnosticHistory {
                     boolean saved=expired?record(DiagnosticEvent.Kind.PENDING_UNAVAILABLE):record(report);
                     if(saved&&!pending.finish(slot,report))record(DiagnosticEvent.Kind.HISTORY_FAILED);
                 }
+            }catch(PendingOperations.InvalidMarker invalid){
+                // BrowserApplication invokes this only at process startup, before any Activity or worker.
+                // The previous destination/remote outcome remains unknown. No file operation is replayed.
+                DiagnosticEvent.Kind notice=slot==PendingOperations.Slot.FILE
+                    ?DiagnosticEvent.Kind.INVALID_FILE_MARKER:DiagnosticEvent.Kind.INVALID_EXPORT_MARKER;
+                if(!pending.repairInvalidAtStartup(slot,()->record(notice)))record(DiagnosticEvent.Kind.PENDING_UNAVAILABLE);
             }catch(Exception failure){record(DiagnosticEvent.failure(DiagnosticEvent.Kind.HISTORY_FAILED,failure));}
         }
     }
