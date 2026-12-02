@@ -9,8 +9,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
-      CANDIDATE_SHA: 7476f5e2b098ceddd89bb17eb62aa7eeb601d5ac
-      CANDIDATE_TREE: dc09cac8ac68b5890a279a3e100205067cf82fc9
+      CANDIDATE_SHA: 61178e15324d23fcdc27f9640c12cbac70a77af1
+      CANDIDATE_TREE: 089e0cb72235397c93f89f6024fddbaf8ef3396d
     steps:
       - name: Retrieve fixed reviewed plan and verified dependency metadata
         shell: bash
@@ -21,15 +21,15 @@ jobs:
           mkdir -p "$RUNNER_TEMP/gbc-v1-evidence"
           curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 2 --max-time 120 \
             -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
-            https://api.github.com/repos/Adrian-RB/gpt-browser-client/actions/artifacts/15556967635/zip \
+            https://api.github.com/repos/Adrian-RB/gpt-browser-client/actions/artifacts/15556384722/zip \
             -o "$RUNNER_TEMP/gbc-plan.zip"
-          echo "85c7c54d20b87010e32e5541a2046321e34d66bffb4e6a36009a0ddea6da41b9  $RUNNER_TEMP/gbc-plan.zip" | sha256sum --check
+          echo "76c47c44041008fd5f104147e5b5c3e7eb831a55b25fd983a7757f18489402ee  $RUNNER_TEMP/gbc-plan.zip" | sha256sum --check
           for file in verification-metadata.xml ordered-tasks.txt flags.txt identity.txt java.txt sdk.txt environment.txt; do
             unzip -p "$RUNNER_TEMP/gbc-plan.zip" "$file" > "$RUNNER_TEMP/gbc-v1-evidence/reviewed-$file"
           done
-          echo "154da71a9a457a630499ffe17b385ca2d5e3ab832a1a0fa68f9aadb205a7882e  $RUNNER_TEMP/gbc-v1-evidence/reviewed-verification-metadata.xml" | sha256sum --check
+          echo "fb0bf4bcfaef99b726b44b2e1919b9a642317c76f5dd0d00dc139f48c4f4a36b  $RUNNER_TEMP/gbc-v1-evidence/reviewed-verification-metadata.xml" | sha256sum --check
           echo "5d8f2e380d6f5ebb530dd1bde4675d4c436a622ce59677c7542ed2385f308f81  $RUNNER_TEMP/gbc-v1-evidence/reviewed-ordered-tasks.txt" | sha256sum --check
-          echo "f5ea6016200396b42ab4782cccc151fc827acdfd8b2201423e3dafea2e94d930  $RUNNER_TEMP/gbc-v1-evidence/reviewed-flags.txt" | sha256sum --check
+          echo "41b18bcbced3a6b7c7f5bb1939b25041d8c47142b25f573bfb436f8dde10819a  $RUNNER_TEMP/gbc-v1-evidence/reviewed-flags.txt" | sha256sum --check
       - name: Prepare exact checkout and toolchain
         shell: bash
         run: |
@@ -116,8 +116,8 @@ jobs:
           mkdir -p "$evidence/license-evidence"
           curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 120 \
             -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
-            https://api.github.com/repos/Adrian-RB/gpt-browser-client/actions/artifacts/15526787580/zip -o "$RUNNER_TEMP/runtime-inventory.zip"
-          echo "aa2fc42c76cbbecfd51182aed79489d2dc31cbe8ffe8fd95d6dd23e597f87b7e  $RUNNER_TEMP/runtime-inventory.zip" | sha256sum --check
+            https://api.github.com/repos/Adrian-RB/gpt-browser-client/actions/artifacts/15558391821/zip -o "$RUNNER_TEMP/runtime-inventory.zip"
+          echo "fa0c86f5122c55827ae9bb03ea32a6d2ae48725c364d124a4a501e1f26d8f8e3  $RUNNER_TEMP/runtime-inventory.zip" | sha256sum --check
           unset GH_TOKEN
           python3 - <<'PY'
           import os, re, json, zipfile, io, pathlib, hashlib, xml.etree.ElementTree as ET, urllib.request
@@ -198,6 +198,30 @@ jobs:
               if row['result'].get('vulns'): print('ADVISORY',row['coordinate'],json.dumps(row['result']['vulns']))
           print('OSV batch returned',len(combined),'results; applicability review still required. No security or licensing acceptance inferred.')
           PY
+      - name: Retrieve publisher native build notice evidence
+        if: success()
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/gbc-v1-evidence/license-evidence/mozilla"
+          mkdir -p "$out"
+          version=161.0.20261118180411
+          for binding in arm64-v8a:XlyOiohcTEGGYUn22Xkt-A:9c75e385ba4e266db6fab48384a205a17d01d90a0a060e24cd5b89a0949a2bab x86_64:IxkwR6CFQVuMP3A5qY8EmA:768a0aced5e205e161a0e7ff7437fb649dfe213848ca060c5244b3e133130627; do
+            IFS=: read -r abi task expected <<< "$binding"
+            base="https://firefox-ci-tc.services.mozilla.com/api/queue/v1/task/$task/artifacts/public/build"
+            name="geckoview-default-omni-$abi"
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 20 "$base/buildhub.json" -o "$out/$abi-buildhub.json" || true
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 20 "$base/licenses.json" -o "$out/$abi-licenses.json" || true
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 20 "$base/maven/org/mozilla/geckoview/$name/$version/$name-$version.aar.sha256" -o "$out/$abi-aar.sha256" || true
+            if test -f "$out/$abi-aar.sha256" && test "$(tr -d '\r\n' < "$out/$abi-aar.sha256")" = "$expected"; then
+              echo "$abi native AAR checksum matches published Maven bytes."
+            else
+              echo "$abi native AAR match not established."
+            fi
+          done
+          sha256sum "$out"/* || true
+          echo "Native notice retrieval is evidence only; not a license acceptance decision."
       - name: Preserve V1 evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
