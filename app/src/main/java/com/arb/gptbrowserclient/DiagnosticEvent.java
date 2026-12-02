@@ -11,7 +11,7 @@ final class DiagnosticEvent {
     enum Kind {
         INIT_FAILED("GV-INIT","Browser initialization failed","The browser could not start.","Restart the app; if the issue recurs, copy this report.","Critical","Browser","Unknown","Not applicable","Unknown"),
         PAGE_FAILED("GV-LOAD","Page load failed","Gecko reported an unsuccessful load. The cause is unknown.","Check the connection; reconcile uncertain website actions before Reload.","Error","Browser","Unknown","Unknown","Unknown"),
-        UNSAFE_NAVIGATION("GV-NAV","Navigation prevented","The destination did not meet the supported HTTPS navigation policy.","Return to ChatGPT or use a supported secure link.","Warning","Browser","Preserved","Not applicable","Not applicable"),
+        UNSAFE_NAVIGATION("GV-NAV","Navigation prevented","The destination did not meet the supported web navigation policy.","Return to ChatGPT or use a supported secure link.","Warning","Browser","Preserved","Not applicable","Not applicable"),
         DETACHED_NAVIGATION("GV-DETACHED-NAV","Navigation needs an active window","An external destination was not opened while the browser window was unavailable.","Return to the browser and choose the link again if needed.","Warning","Browser","Preserved","Not applicable","Not applicable"),
         EXTERNAL_OPEN_FAILED("GV-EXTERNAL","External browser unavailable","The external browser could not be opened.","Open the destination separately in a regular browser.","Error","Browser","Preserved","Not applicable","Safe"),
         POPUP_LIMIT("GV-POPUP","Temporary window unavailable","Another temporary window is active.","Close that window before continuing.","Warning","Browser","Preserved","Unknown","Unknown"),

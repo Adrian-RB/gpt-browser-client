@@ -53,7 +53,7 @@ public class BrowserPolicyTest {
     }
     @Test public void addressInputRejectsSearchUnsafeAndAmbiguousInput(){
         for(String raw:new String[]{"","search words","//example.org","javascript:alert(1)","file:///private","data:text/html,x",
-            "mailto:user@example.org","https://user@example.org/","https://example.org:65536","https://example.org/a b",
+            "mailto:user@example.org","javascript:123","https://user@example.org/","https://example.org:65536","https://example.org/a b",
             "https://example.org/\\test","https://example.org/\nnext","https:///example.org"})
             assertNull(raw,BrowserPolicy.addressInput(raw));
         assertNull(BrowserPolicy.addressInput(null));
@@ -65,6 +65,9 @@ public class BrowserPolicyTest {
         }
         assertEquals("https://example.org/a?x=1",BrowserPolicy.addressForDisplay("https://example.org/a?x=1"));
         assertEquals("",BrowserPolicy.addressForDisplay("about:blank"));
+        assertTrue(BrowserPolicy.sameOrigin("https://example.org:443/a","https://example.org/b"));
+        assertFalse(BrowserPolicy.sameOrigin("https://example.org/a","http://example.org/b"));
+        assertFalse(BrowserPolicy.sameOrigin("https://example.org/a","https://example.org:8443/b"));
         BrowserState state=new BrowserState();state.location("https://example.org/a");
         assertEquals("https://example.org/a",state.address);state.stop(true);state.firstPaint();state.kill();
         assertEquals("https://example.org/a",state.address);assertNull(state.claimAutomaticRecovery(1000));

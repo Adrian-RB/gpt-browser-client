@@ -22,16 +22,21 @@ final class BrowserPolicy {
     static String host(String value){
         URI uri=webUri(value);return uri==null?"":uri.getHost().toLowerCase(Locale.ROOT);
     }
+    private static int effectivePort(URI uri){return uri.getPort()!=-1?uri.getPort():"https".equalsIgnoreCase(uri.getScheme())?443:80;}
+    static boolean sameOrigin(String a,String b){
+        URI x=webUri(a),y=webUri(b);
+        return x!=null&&y!=null&&x.getScheme().equalsIgnoreCase(y.getScheme())&&x.getHost().equalsIgnoreCase(y.getHost())&&effectivePort(x)==effectivePort(y);
+    }
     static boolean isHttp(String value){URI uri=webUri(value);return uri!=null&&"http".equalsIgnoreCase(uri.getScheme());}
     static String addressForDisplay(String value){return webUri(value)==null?"":value;}
     static String addressInput(String value){
-        if(value==null||value.length()>MAX_ADDRESS)return null;
+        if(value==null||value.length()>MAX_ADDRESS||value.codePoints().anyMatch(Character::isISOControl))return null;
         String candidate=value.trim();
         if(candidate.isEmpty()||candidate.startsWith("//"))return null;
         if(!candidate.matches("(?is)^https?://.*")){
             // Bare hostname/IP or bracketed IPv6, optionally with a numeric port. Not search text.
             if(candidate.matches("(?s)^[a-zA-Z][a-zA-Z0-9+.-]*:.*")&&
-                !candidate.matches("(?s)^[a-zA-Z0-9.-]+:[0-9]+(?:[/?#].*)?$"))return null;
+                !candidate.matches("(?is)^(?:localhost|[a-z0-9-]+(?:\\.[a-z0-9-]+)+):[0-9]+(?:[/?#].*)?$"))return null;
             candidate="https://"+candidate;
         }
         return webUri(candidate)==null?null:candidate;

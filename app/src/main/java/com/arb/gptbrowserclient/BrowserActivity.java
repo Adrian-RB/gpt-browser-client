@@ -57,6 +57,7 @@ public final class BrowserActivity extends Activity {
         progress=findViewById(R.id.progress);back=findViewById(R.id.back);forward=findViewById(R.id.forward);
         stop=findViewById(R.id.stop);popup=findViewById(R.id.close_popup);reload=findViewById(R.id.reload);
         errorNotice=findViewById(R.id.error_notice);errorMessage=findViewById(R.id.error_message);recoveryPanel=findViewById(R.id.recovery_panel);
+        if(BuildConfig.DEBUG)((TextView)recoveryPanel).setText(R.string.recovery_panel_test);
         history=((BrowserApplication)getApplication()).diagnostics();history.note(DiagnosticEvent.Operation.APP_OPEN);
         if(state!=null)history.note(DiagnosticEvent.Operation.APP_RECREATED);
         diagnosticScreen=new DiagnosticScreen(this,history,this::report);
@@ -104,7 +105,6 @@ public final class BrowserActivity extends Activity {
                 selected=BrowserSessions.replace(this,selected);
                 attach(selected);
             }
-            BrowserSessions.state(selected).address=target;
             address.setError(null);
             android.view.inputmethod.InputMethodManager keyboard=getSystemService(android.view.inputmethod.InputMethodManager.class);
             if(keyboard!=null)keyboard.hideSoftInputFromWindow(address.getWindowToken(),0);

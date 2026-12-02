@@ -13,7 +13,7 @@ final class BrowserState {
     private boolean restoreClaimed,positionRestored,positionTimeoutArmed;
     private long lastAutomaticAttempt=-1;
     int progress,security; // 0 unknown, 1 secure, 2 not secure
-    void location(String value){if(!crashed){hostname=BrowserPolicy.host(value);address=BrowserPolicy.addressForDisplay(value);committedTarget=BrowserPolicy.automaticRecoveryTarget(value);
+    void location(String value){if(!crashed){if(!BrowserPolicy.sameOrigin(address,value))security=0;hostname=BrowserPolicy.host(value);address=BrowserPolicy.addressForDisplay(value);committedTarget=BrowserPolicy.automaticRecoveryTarget(value);
         if(!java.util.Objects.equals(positionRoute,committedTarget)){position=null;positionRoute=null;}
         if(!"about:blank".equals(value)&&!java.util.Objects.equals(restoreRoute,committedTarget)){pendingPosition=null;restoreRoute=null;restoreClaimed=false;positionRestored=false;positionTimeoutArmed=false;}
     }}
