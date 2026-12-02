@@ -55,7 +55,7 @@ final class DiagnosticScreen {
         for(int i=0;i<groups.size();i++){
             List<DiagnosticReport> group=groups.get(i);DiagnosticReport latest=group.get(0);
             String revision=latest.revision.length()==40?latest.revision.substring(0,12):latest.revision;
-            labels[i]=activity.getString(R.string.report_group_label,latest.event.kind.code,latest.event.kind.title,group.size(),revision,latest.variant,latest.event.time.toString());
+            labels[i]=activity.getResources().getQuantityString(R.plurals.report_group_label,group.size(),latest.event.kind.code,latest.event.kind.title,group.size(),revision,latest.variant,latest.event.time.toString());
         }
         dialog=new AlertDialog.Builder(activity).setTitle(snapshot.complete?R.string.diagnostic_groups:R.string.select_reports_partial)
             .setItems(labels,(d,w)->chooseOccurrences(groups.get(w),filter,snapshot.complete))
