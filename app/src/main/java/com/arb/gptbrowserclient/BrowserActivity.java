@@ -100,6 +100,7 @@ public final class BrowserActivity extends Activity {
         watchPaint();
     }
     void refreshReadingStatus(GeckoSession session){render(session);}
+    void readingTimedOut(GeckoSession session){note(DiagnosticEvent.Operation.READING_NOT_RESTORED,session);render(session);}
     void routeCheckpointUnavailable(){report(DiagnosticEvent.Kind.DURABLE_ROUTE_UNAVAILABLE);}
     void initialRouteUnavailable(GeckoSession session){render(session);routeCheckpointUnavailable();}
     void initialRouteFailed(GeckoSession session,RuntimeException failure){render(session);report(DiagnosticEvent.failure(DiagnosticEvent.Kind.RECOVERY_FAILED,failure));}

@@ -37,4 +37,10 @@ public class ReadingPositionTest {
         assertFalse(s.positionRestored());assertFalse(s.positionPending());assertTrue(s.acceptPosition(CHAT,point()));
         s.kill();assertEquals(point(),s.positionFor(CHAT));assertNull(s.claimPosition(CHAT));
     }
+    @Test public void timeoutStopsPendingWithoutClaimingSuccess(){
+        BrowserState s=new BrowserState();s.recovering=true;s.armPosition(CHAT,point());s.start();s.location(CHAT);s.stop(true);s.firstPaint();
+        assertTrue(s.armPositionTimeout());assertFalse(s.armPositionTimeout());assertFalse(s.expirePosition(OTHER));
+        assertTrue(s.expirePosition(CHAT));assertFalse(s.positionPending());assertFalse(s.positionRestored());assertNull(s.claimPosition(CHAT));
+        assertTrue(s.acceptPosition(CHAT,point()));
+    }
 }

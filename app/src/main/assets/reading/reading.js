@@ -3,9 +3,9 @@
   "use strict";
   if(window!==window.top||!globalThis.GBCReadingGeometry)return;
   const G=globalThis.GBCReadingGeometry,NATIVE="gbcReading";
-  let current="",changed=0,claimInFlight=false,claimed=false,activeRestore=false,lastSample="",lastScroll=0,settledAt=0;
+  let current="",changed=0,claimInFlight=false,claimed=false,activeRestore=false,lastSample="",lastScroll=0;
   let timer=null,attempts=0,interaction=false;
-  const selectors=["[data-testid^='conversation-turn-']","main article[data-turn]","main section[data-turn-id]"];
+  const selectors=["[data-testid^='conversation-turn-']","article[data-turn]","section[data-turn-id]","section[data-turn]"];
   function view(){
     const mains=document.querySelectorAll("main");
     if(mains.length!==1)return null;
@@ -15,7 +15,9 @@
       turns=Array.from(main.querySelectorAll(selector)).filter(e=>e.getClientRects().length>0);
       if(turns.length)break;
     }
-    if(!turns.length||turns.length>10000||turns.some(e=>turns.some(other=>other!==e&&other.contains(e))))return null;
+    if(!turns.length||turns.length>2000)return null;
+    const turnSet=new Set(turns);
+    if(turns.some(e=>{for(let p=e.parentElement;p&&p!==main;p=p.parentElement)if(turnSet.has(p))return true;return false;}))return null;
     let container=turns[0].parentElement;
     while(container){
       const style=getComputedStyle(container);
@@ -30,7 +32,7 @@
   }
   function message(kind,route,fields={}){return browser.runtime.sendNativeMessage(NATIVE,{kind,route,...fields});}
   function reset(route){
-    current=route;changed++;claimInFlight=false;claimed=false;activeRestore=false;lastSample="";lastScroll=0;settledAt=Date.now();attempts=0;interaction=false;
+    current=route;changed++;claimInFlight=false;claimed=false;activeRestore=false;lastSample="";lastScroll=0;attempts=0;interaction=false;
   }
   function schedule(delay=350){if(timer===null)timer=setTimeout(()=>{timer=null;tick();},delay);}
   function input(e){
@@ -49,10 +51,11 @@
     if(!found){if(attempts++<16)schedule(350);return;}
     if(!claimed&&attempts<16){
       claimInFlight=true;attempts++;
-      let p=null;
-      try{p=await message("claim",route);}catch(_){}
+      let response=null;
+      try{response=await message("claim",route);}catch(_){}
       if(generation!==changed||route!==location.href)return;
       claimInFlight=false;
+      const p=response&&response.ready===true?response.position:null;
       if(G.valid(p)){
         claimed=true;activeRestore=true;
         // Wait briefly for stable layout; never move the viewport after trusted user input.
@@ -67,7 +70,7 @@
             previous=fingerprint;
             if(stable>=2){
               f.container.scrollTop=y;
-              await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+              await Promise.race([new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))),new Promise(resolve=>setTimeout(resolve,300))]);
               success=!interaction&&route===location.href&&Math.abs(f.container.scrollTop-y)<=2;
               break;
             }
@@ -80,13 +83,13 @@
         }
         return;
       }
-      if(attempts<16){schedule(350);return;}
+      if((!response||response.ready!==true)&&attempts<16){schedule(350);return;}
       claimed=true;
     }
     const key=JSON.stringify(found.position);
     if(key!==lastSample){
       lastSample=key;
-      try{await message("sample",route,found.position);}catch(_){lastSample="";}
+      try{if(await message("sample",route,found.position)!==true)lastSample="";}catch(_){lastSample="";}
     }
   }
   // SPA route changes are detected on ordinary lifecycle/scroll and a bounded low-cost foreground poll.

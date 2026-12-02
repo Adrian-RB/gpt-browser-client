@@ -39,9 +39,9 @@ final class BrowserSessions {
         return runtime;
     }
     static GeckoSession existingPrimary(){return primary;}
-    static void observePosition(GeckoSession session,String route,ReadingPosition point){
-        if(session!=primary||routeStore==null||!state(session).acceptPosition(route,point))return;
-        routeStore.position(route,point,state(session).diagnosticId);
+    static boolean observePosition(GeckoSession session,String route,ReadingPosition point){
+        if(session!=primary||routeStore==null||!state(session).acceptPosition(route,point))return false;
+        routeStore.position(route,point,state(session).diagnosticId);return true;
     }
     static void refreshReadingStatus(GeckoSession session){BrowserActivity activity=owner.get();if(activity!=null)activity.refreshReadingStatus(session);}
     static BrowserState state(GeckoSession s){return states.computeIfAbsent(s,ignored->new BrowserState());}
@@ -81,9 +81,12 @@ final class BrowserSessions {
                 return;
             }
             history.note(result.target==null?DiagnosticEvent.Operation.RECOVERY_HOME:DiagnosticEvent.Operation.DURABLE_ROUTE_CLAIMED,state.diagnosticId);
-            try{session.loadUri(result.target==null?BrowserPolicy.HOME:result.target);}
-            catch(RuntimeException failure){state.crash();if(activity!=null)activity.initialRouteFailed(session,failure);
-                else history.record(DiagnosticEvent.failure(DiagnosticEvent.Kind.RECOVERY_FAILED,failure));}
+            ReadingBridge.beforeInitialNavigation(()->{
+                if(session!=primary||!session.isOpen()||state.crashed||state.stalled)return;
+                try{session.loadUri(result.target==null?BrowserPolicy.HOME:result.target);}
+                catch(RuntimeException failure){state.crash();BrowserActivity current=owner.get();if(current!=null)current.initialRouteFailed(session,failure);
+                    else history.record(DiagnosticEvent.failure(DiagnosticEvent.Kind.RECOVERY_FAILED,failure));}
+            });
         });
     }
     static void observeRoute(GeckoSession session,String location){
@@ -95,7 +98,15 @@ final class BrowserSessions {
             if(candidate==null||BrowserPolicy.HOME.equals(candidate)){routeStore.offer(null,state.diagnosticId);return;}
         }
         String settled=state.settledRoute();
-        if(settled!=null)routeStore.offer(settled,state.diagnosticId);
+        if(settled!=null){
+            routeStore.offer(settled,state.diagnosticId);
+            if(state.armPositionTimeout())new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(()->{
+                if(session==primary&&state.expirePosition(settled)){
+                    BrowserActivity activity=owner.get();
+                    if(activity!=null)activity.readingTimedOut(session);
+                }
+            },9000);
+        }
     }
     static void clearRoute(GeckoSession session){
         if(session==primary&&routeStore!=null)routeStore.offer(null,state(session).diagnosticId);

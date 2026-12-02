@@ -7,20 +7,27 @@ import org.mozilla.geckoview.*;
 final class ReadingBridge {
     private static final String ID="gbc-reading@arb.local",NATIVE="gbcReading";
     private static WebExtension extension;
-    private static boolean starting;
+    private static boolean starting,finished;
+    private static Runnable waiting;
+    private static final android.os.Handler MAIN=new android.os.Handler(android.os.Looper.getMainLooper());
     private ReadingBridge(){}
     static void install(GeckoRuntime runtime,DiagnosticHistory history){
-        if(extension!=null||starting)return;starting=true;
+        if(extension!=null||starting||finished)return;starting=true;
         runtime.getWebExtensionController().ensureBuiltIn("resource://android/assets/reading/",ID).accept(ext->{
             starting=false;extension=ext;
-            GeckoSession session=BrowserSessions.existingPrimary();if(session!=null)bind(session,history);
-        },error->{starting=false;history.record(DiagnosticEvent.Kind.READING_UNAVAILABLE);});
+            GeckoSession session=BrowserSessions.existingPrimary();if(session!=null)bind(session,history);finish();
+        },error->{starting=false;history.record(DiagnosticEvent.Kind.READING_UNAVAILABLE);finish();});
+    }
+    private static void finish(){finished=true;Runnable action=waiting;waiting=null;if(action!=null)action.run();}
+    static void beforeInitialNavigation(Runnable action){
+        if(finished||!starting){action.run();return;}
+        waiting=action;MAIN.postDelayed(()->{if(waiting==action){waiting=null;action.run();}},1500);
     }
     static void bind(GeckoSession session,DiagnosticHistory history){
         if(extension==null)return;
         session.getWebExtensionController().setMessageDelegate(extension,new WebExtension.MessageDelegate(){
             @Override public GeckoResult<Object> onMessage(String nativeApp,Object message,WebExtension.MessageSender sender){
-                if(!NATIVE.equals(nativeApp)||sender.webExtension!=extension||sender.session!=session||
+                if(!NATIVE.equals(nativeApp)||!ID.equals(sender.webExtension.id)||sender.session!=session||
                     !sender.isTopLevel()||sender.environmentType!=WebExtension.MessageSender.ENV_TYPE_CONTENT_SCRIPT||
                     session!=BrowserSessions.existingPrimary()||!(message instanceof JSONObject))return GeckoResult.fromValue(null);
                 try{
@@ -32,14 +39,15 @@ final class ReadingBridge {
                     String kind=exactString(data,"kind");
                     if("claim".equals(kind)&&data.length()==2){
                         ReadingPosition point=state.claimPosition(route);
-                        if(point==null)return GeckoResult.fromValue(null);
-                        return GeckoResult.fromValue(new JSONObject().put("top",point.top).put("extent",point.extent).put("viewport",point.viewport)
+                        JSONObject ready=new JSONObject().put("ready",true);
+                        if(point!=null)ready.put("position",new JSONObject().put("top",point.top).put("extent",point.extent).put("viewport",point.viewport)
                             .put("count",point.count).put("anchor",point.anchor).put("offset",point.offset));
+                        return GeckoResult.fromValue(ready);
                     }
                     if("sample".equals(kind)&&data.length()==8){
                         ReadingPosition point=new ReadingPosition(integer(data,"top"),integer(data,"extent"),integer(data,"viewport"),
                             integer(data,"count"),integer(data,"anchor"),integer(data,"offset"));
-                        BrowserSessions.observePosition(session,route,point);return GeckoResult.fromValue(null);
+                        return GeckoResult.fromValue(BrowserSessions.observePosition(session,route,point));
                     }
                     if("complete".equals(kind)&&data.length()==3&&data.get("success") instanceof Boolean){
                         boolean success=data.getBoolean("success");
