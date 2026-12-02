@@ -1,16 +1,48 @@
-name: Developer content recovery verification and private build (manual only)
+name: Developer content recovery verification and private build
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - chat/v0.0.1-content-recovery-ci
+    paths:
+      - '.github/build-requests/content-recovery-fb72fb0edc9c52d39b63df6f4abb2c89d77190f0.txt'
 permissions:
   contents: read
+concurrency:
+  group: gbc-content-recovery-fb72fb0
+  cancel-in-progress: false
 jobs:
   build:
+    if: github.repository == 'Adrian-RB/gpt-browser-client' && github.ref == 'refs/heads/chat/v0.0.1-content-recovery-ci' && github.actor_id == '103681480' && github.run_attempt == 1 && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.sender.id == 103681480 && github.event.deleted == false && github.event.created == false))
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
       CANDIDATE_SHA: fb72fb0edc9c52d39b63df6f4abb2c89d77190f0
       CANDIDATE_TREE: c90c744853bf8c83cdfe268541a9a2ac3311c794
     steps:
+      - name: Validate one-time owner-authorized build request
+        if: github.event_name == 'push'
+        shell: bash
+        env:
+          REQUEST_PARENT: ${{ github.event.before }}
+          REQUEST_HEAD: ${{ github.event.after }}
+        run: |
+          set -euo pipefail
+          test "$REQUEST_HEAD" = "$GITHUB_SHA"
+          [[ "$REQUEST_PARENT" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$REQUEST_HEAD" =~ ^[0-9a-f]{40}$ ]]
+          request='.github/build-requests/content-recovery-fb72fb0edc9c52d39b63df6f4abb2c89d77190f0.txt'
+          check="$RUNNER_TEMP/gbc-request-check"
+          git init --quiet "$check"
+          git -C "$check" remote add origin https://github.com/Adrian-RB/gpt-browser-client.git
+          git -C "$check" -c protocol.file.allow=never fetch --depth=2 origin "$REQUEST_HEAD"
+          test "$(git -C "$check" rev-parse FETCH_HEAD)" = "$REQUEST_HEAD"
+          test "$(git -C "$check" rev-parse FETCH_HEAD^)" = "$REQUEST_PARENT"
+          test "$(git -C "$check" diff --name-status "$REQUEST_PARENT" "$REQUEST_HEAD")" = "$(printf 'A\t%s' "$request")"
+          git -C "$check" show "$REQUEST_HEAD:$request" > "$RUNNER_TEMP/gbc-request.txt"
+          printf 'operation=private-development-build\ncandidate=%s\nauthorization=issue-3-owner-20261202\nworkflow-parent=%s\n' "$CANDIDATE_SHA" "$REQUEST_PARENT" > "$RUNNER_TEMP/gbc-expected-request.txt"
+          cmp "$RUNNER_TEMP/gbc-request.txt" "$RUNNER_TEMP/gbc-expected-request.txt"
+          echo "Authorized one-time exact candidate build request validated."
       - name: Prepare exact reviewed source, committed verification metadata and toolchain
         shell: bash
         run: |
