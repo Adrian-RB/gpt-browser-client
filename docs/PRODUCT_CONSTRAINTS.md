@@ -9,3 +9,5 @@ GeckoView selected for feasibility investigation; authentication and compatibili
 - PC05: Verify and pin dependency provenance and version, security updates and third-party license notices. No unverified reference implementation.
 - PC06: Preserve user data and isolate test and release installations. Define recovery and identity before implementation.
 - PC07: Initial proof of concept limited to ordinary compatibility; no feature expansion before feasibility acceptance.
+
+- PC08: Fast app switching and durable working-state continuity are the product's primary acceptance requirement. See [WP02 priority amendment](design/V0.0.1_FAST_APP_SWITCHING.md). Preserve authentication, privacy, drafts, position and no automatic remote-action replay; do not rely on process survival. This narrowly supersedes PC07 only for required continuity features.
