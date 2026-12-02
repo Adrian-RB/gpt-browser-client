@@ -1,0 +1,63 @@
+<resources>
+    <string name="app_name">GPT Browser Client</string>
+    <string name="back">Back</string>
+    <string name="forward">Forward</string>
+    <string name="home">Home</string>
+    <string name="reload">Reload</string>
+    <string name="stop">Stop</string>
+    <string name="diagnostics">Diagnostics</string>
+    <string name="host_unknown">Website not loaded</string>
+    <string name="loading">Loading website</string>
+    <string name="ready">Browser ready</string>
+    <string name="failed">Page load failed. Check connection and try Reload.</string>
+    <string name="copy_report">Copy report</string>
+    <string name="close">Close</string>
+    <string name="copied">Report copied</string>
+    <string name="copy_failed">Copy failed. The report remains available for manual selection.</string>
+    <string name="no_reports">No diagnostic events recorded.</string>
+    <string name="close_popup">Close temporary window</string>
+    <string name="external_title">Open another website?</string>
+    <string name="external_message">This destination is outside ChatGPT and its known authentication services. Continue to choose an external browser. Only proceed if you recognize the destination.</string>
+    <string name="external_chooser">Open in external browser</string>
+    <string name="copy_error">Copy Error Report</string>
+    <string name="dismiss_error">Dismiss</string>
+    <string name="file_saved">File saved</string>
+    <string name="error_summary">%1$s — %2$s\n%3$s\n%4$s</string>
+    <string name="history_unavailable">Diagnostic history could not be saved; copy the in-memory report.</string>
+    <string name="continue_action">Continue</string>
+    <string name="cancel">Cancel</string>
+    <string name="host_security">%1$s — %2$s</string>
+    <string name="transport_secure">Engine reports secure connection</string>
+    <string name="transport_not_secure">Engine reports connection not secure</string>
+    <string name="transport_unknown">Connection security not yet reported</string>
+    <string name="process_stopped">Browser process stopped. Use Home or Reload after checking the previous action.</string>
+    <string name="reporter_fallback">The diagnostic reporter could not capture the full error. Copy this notice before restarting.</string>
+    <string name="technical_details">Technical Details</string>
+    <string name="error_history">Error History &amp; Diagnostics</string>
+    <string name="select_reports">Select diagnostic records</string>
+    <string name="select_reports_partial">Select available records (history incomplete)</string>
+    <string name="report_label">%1$s — %2$s — %3$s (%4$d in history)</string>
+    <string name="preview_selected">Preview selected</string>
+    <string name="select_at_least_one">Select at least one report.</string>
+    <string name="select_all">Select all</string>
+    <string name="export_report">Export</string>
+    <string name="export_busy">Another diagnostic export is pending.</string>
+    <string name="report_saved">Report saved.</string>
+    <string name="clear_history">Clear diagnostic history?</string>
+    <string name="clear_history_message">Only local diagnostic reports will be removed. Browser and account data will be preserved.</string>
+    <string name="clear_action">Clear</string>
+    <string name="history_cleared">History cleared.</string>
+    <string name="popup_title">Open temporary window?</string>
+    <string name="popup_message">The website requested a temporary window. Continue only if expected.</string>
+    <string name="website_message">Website message</string>
+    <string name="website_confirmation">Website confirmation</string>
+    <string name="website_text">Website text request</string>
+    <string name="leave_title">Leave this page?</string>
+    <string name="leave_message">Unsaved website changes may be lost.</string>
+    <string name="repost_title">Resubmit website request?</string>
+    <string name="repost_message">Continuing may repeat an earlier action. Cancel if the previous result is uncertain.</string>
+    <string-array name="diagnostic_filters">
+        <item>All reports</item><item>Critical</item><item>Error</item><item>Warning</item>
+        <item>Browser</item><item>Files and permissions</item><item>Diagnostics</item><item>Clear history</item>
+    </string-array>
+</resources>

@@ -1,13 +1,29 @@
-# Dependency map
+# Dependency map — v0.0.1 correction
 
-No executable dependency currently declared.
+No dependency version changed. Prior direct and supplemental verification: run 46713863745, inventory 46719590295, provenance/plan 46725745432 and supplement 46727048344. 245 components/432 artifacts: 200 published SHA-256 comparisons and 232 freshly retrieved canonical HTTPS byte comparisons; no failures. Durable [verification metadata](../gradle/verification-metadata.xml) exact SHA-256 154da71a9a457a630499ffe17b385ca2d5e3ab832a1a0fa68f9aadb205a7882e, Git blob b54106e96f612a1e2796ea1d90a02610de059dcb, 111883 bytes, recovered from prior verified artifact via run 46773168421. No publisher-signature or vulnerability attestation inferred.
 
-| Candidate | Intended role | Status |
-|---|---|---|
-| GeckoView | Browser runtime/session APIs | Selected; exact release, ABI, rights and compatibility unverified |
-| ChatGPT website | Remote interface/account service | External dependency; login, streaming and UI behavior unverified |
-| Bundled WebExtension | Local filtering candidate | Permissions, DOM stability and feasibility unverified |
-| Android SDK/Gradle/JDK | Build/runtime tooling | Versions and trust pending |
-| ARB standards | Private governance reference | [Adopted pin](STANDARDS_ADOPTION.md); not executable dependency |
+| Dependency | Role and evidence |
+|---|---|
+| GeckoView 161.0.20261118180411 | Official Mozilla Maven separate ARM64/x86-64 POM/AAR; verified direct checksums/ABI metadata and exact API compilation on prior source; same pins |
+| Android Gradle plugin 9.4.0 | Official Google Maven; verified inventory and prior compile/lint |
+| Gradle 9.6.0 | Official binary distribution, pinned verified SHA-256 |
+| Android SDK 37.2 / target 36 / min 29 | Prior approved hosted toolchain, recheck current runner |
+| JUnit 4.13.2 | Prior exact variant tests; new correction tests pending |
+| ChatGPT website | Normal remote UI; actual authentication and interactions not verified |
+| WebExtension | Deferred to v0.0.2 |
 
-No private tokens, standards or account fixtures as public build dependencies. Record actual resolved dependencies and affected tests before implementation.
+Security and licensing disposition, 2026-12-01: Mozilla's Firefox 161 stable release is dated Nov 24 (https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/161); MFSA 2026-131 lists fixes in Firefox 161 (https://www.mozilla.org/en-US/security/advisories/mfsa2026-131/). Public package listing corroborates the exact GeckoView artifact release date: https://mvnrepository.com/artifact/org.mozilla.geckoview/geckoview-arm64-v8a/161.0.20261118180411 . This is version-level corroboration, not proof that every relevant fix is in the exact AAR. Pinned POMs report MPL-2.0 and Mozilla source revision b00bde68873aedb80bea5c3ff8eba8344b50d3b4; exact source endpoint could not be read through direct external access. Official stable source archive directory exists (https://archive.mozilla.org/pub/firefox/releases/161.0/source/) but exact revision equivalence has not been established. Source availability/notice obligations: https://www.mozilla.org/en-US/MPL/2.0/ section 3.2; Mozilla's licensing/SBOM documentation https://firefox-source-docs.mozilla.org/mozbuild/vendor/licensing.html . Before delivering an executable, establish exact covered source access and required bundled/transitive notices; review current advisory applicability and available updates; do not claim compliance or distribute while unresolved. No application analytics, crash upload, or Glean initialization added; verify engine/network/privacy behavior on synthetic runtime before real account use. No dependency bump without verified material need and applicable approval.
+
+## Focused source availability evidence — 2026-12-01
+
+Publisher ARM64 POM re-read at https://maven.mozilla.org/maven2/org/mozilla/geckoview/geckoview-arm64-v8a/161.0.20261118180411/geckoview-arm64-v8a-161.0.20261118180411.pom identifies MPL 2.0, Mercurial repository https://hg.mozilla.org/releases/mozilla-release and exact changeset b00bde68873aedb80bea5c3ff8eba8344b50d3b4. Exact-revision https://hg.mozilla.org/releases/mozilla-release/raw-file/b00bde68873aedb80bea5c3ff8eba8344b50d3b4/browser/config/version.txt successfully returned 161.0 via browser fallback; JSON revision endpoint challenged, GitHub mirror SHA lookup unavailable (Mercurial hash is not a Git SHA). This corroborates exact source access for a file, not availability of all covered source or correspondence of the separate 161.0 archive. Mozilla's official advisory index still lists Firefox 161 / MFSA 2026-131 as latest checked on Dec 1; no guarantee that every advisory fix or all relevant library advisories are covered. Preserve hold on executable delivery until complete notices, exact source availability and applicable security disposition verified.
+
+## Focused Guava security correction
+
+The recovery candidate 7476f5e2b098ceddd89bb17eb62aa7eeb601d5ac passed V1 46782782768 (35 tests per ABI, no Android lint findings). Runtime scan verified 53 artifact hashes; OSV returned GHSA-xxph-c9ww-hj94 / CVE-2026-102554 on Guava 33.3.1-android. No application exploitability established. Publisher advisory: https://github.com/google/guava/security/advisories/GHSA-xxph-c9ww-hj94 . Under approved compatible security adjustment scope, pin minimum fixed 33.7.2-android for application runtime (not build-tool JRE variant). Isolated security inventory https://github.com/Adrian-RB/gpt-browser-client/actions/runs/46783436635 passed: 432 previous hashes preserved, eight additional artifacts independently matched publisher or canonical HTTPS bytes, 440 total. Both isolated ABI runtimes select 33.7.2-android; 53 OSV query results, zero hits, not a guarantee of absence of vulnerabilities. Inventory archive 15558391821 SHA256 fa0c86f5122c55827ae9bb03ea32a6d2ae48725c364d124a4a501e1f26d8f8e3. New strict manifest SHA256 fb0bf4bcfaef99b726b44b2e1919b9a642317c76f5dd0d00dc139f48c4f4a36b; blob 606fafc89426818d7e5c3131e000d81512a8bc75. Exact application plan/V1 and runtime graph checks still required. Prior inventory contains build-time Guava 33.4.0-jre; not shipped, distinct build-tool exposure remains tracked. Do not relax verification.
+
+Exact Gecko source evidence: both POMs identify same revision; raw LICENSE, version, toolkit/content/license.html.mako and toolkit/content/licenses/moz.build retrieved at b00bde68873aedb80bea5c3ff8eba8344b50d3b4. Publisher Taskcluster revision index maps ARM64 XlyOiohcTEGGYUn22Xkt-A and x86-64 IxkwR6CFQVuMP3A5qY8EmA; both list public/build/licenses.json (296175 bytes) and exact-version default-omni AAR. Need compare published AAR checksums against build artifacts and preserve applicable native/runtime notices; prior cached POM evidence incomplete. Executable delivery hold remains; no legal/security certification.
+
+## Owner disposition
+
+[FC07-PRIVATE-001](implementation/FC07_PRIVATE_001.md) is approved for private feasibility only. Historical distribution hold remains applicable to external executable delivery. Native provenance and full notice closure remain deferred, not resolved. No artifact delivery until separately authorized Build it and private route verification.

@@ -1,0 +1,38 @@
+package com.arb.gptbrowserclient;
+
+import java.net.URI;
+import java.util.Locale;
+
+final class BrowserPolicy {
+    enum Decision { ALLOW, CONFIRM, DENY }
+    static final String HOME = "https://chatgpt.com/";
+    private BrowserPolicy() {}
+    static String host(String value) {
+        try {
+            URI uri = new URI(value);
+            if (!"https".equalsIgnoreCase(uri.getScheme()) || uri.getUserInfo() != null
+                || uri.getHost() == null || (uri.getPort() != -1 && uri.getPort() != 443)) return "";
+            return uri.getHost().toLowerCase(Locale.ROOT);
+        } catch (Exception ignored) { return ""; }
+    }
+    private static boolean under(String host, String domain) {
+        return host.equals(domain) || host.endsWith("." + domain);
+    }
+    static Decision decide(String value) {
+        if ("about:blank".equals(value)) return Decision.ALLOW;
+        // Gecko retains origin enforcement; only service-origin blob URLs stay in the browser.
+        if (value != null && value.startsWith("blob:")) return isServiceHost(value.substring(5)) ? Decision.ALLOW : Decision.DENY;
+        String host = host(value);
+        if (host.isEmpty()) return Decision.DENY;
+        if (under(host, "chatgpt.com") || under(host, "openai.com")
+            || host.equals("accounts.google.com") || host.equals("appleid.apple.com")
+            || host.equals("login.microsoftonline.com") || host.equals("login.live.com")) return Decision.ALLOW;
+        return Decision.CONFIRM;
+    }
+    static boolean allowedWhileDetached(String value){return decide(value)==Decision.ALLOW;}
+    // Diagnostics never receive the URL, hostname, query, or page contents.
+    static boolean isServiceHost(String value) {
+        String host = host(value);
+        return under(host, "chatgpt.com") || under(host, "openai.com");
+    }
+}

@@ -1,19 +1,31 @@
-# Codebase map
+# Codebase map — v0.0.1 correction
 
-Baseline README-only. Current tree contains documentation and VERSION; no Android source, tests, executable entrypoint, database or workflow.
+Application source is isolated; main has docs and authorized manual verification definitions.
 
 | Path | Responsibility |
 |---|---|
-| ../AGENTS.md | Authority entrypoint |
-| ../README.md | Product overview |
-| ../VERSION | Documentation milestone |
-| STANDARDS_ADOPTION.md | Policy pin and scope |
-| PRODUCT_IDENTITY.md | Identity and data boundaries |
-| PRODUCT_CONSTRAINTS.md | Local constraints |
-| ANDROID_RUNBOOK.md | Android execution prerequisites |
-| ROADMAP.md | Active milestones |
-| DEPENDENCY_MAP.md | Dependency state |
-| design/V0.0.1_GECKOVIEW_FEASIBILITY.md | Approved feasibility requirements and acceptance |
-| history/INDEX.md | Evidence index |
-
-Update against actual source when responsibilities change. No invented implementation paths or tests.
+| ../AGENTS.md | Entry and exact adoption |
+| ../app/build.gradle | Package/ABI/SDK/engine/build identity |
+| ../gradle/verification-metadata.xml | Durable strictly verified dependency manifest |
+| ../app/src/main/AndroidManifest.xml | App/launcher, permission, backup and Activity configuration |
+| ../app/src/main/java/com/arb/gptbrowserclient/BrowserApplication.java | Process diagnostics, best-effort crash-time record |
+| ../app/src/main/java/com/arb/gptbrowserclient/BrowserActivity.java | Native controls, engine delegates, exact occurrence presentation |
+| ../app/src/main/java/com/arb/gptbrowserclient/BrowserSessions.java | Gecko runtime, Activity ownership, primary/popup sessions |
+| ../app/src/main/java/com/arb/gptbrowserclient/BrowserState.java | Session-specific navigation/loading/security state |
+| ../app/src/main/java/com/arb/gptbrowserclient/BrowserPolicy.java | Navigation decisions |
+| ../app/src/main/java/com/arb/gptbrowserclient/DetachedBrowser.java | Activity-free delegates preserve navigation boundary and observed state |
+| ../app/src/main/java/com/arb/gptbrowserclient/BrowserPrompts.java | Website prompts and external handoff |
+| ../app/src/main/java/com/arb/gptbrowserclient/BrowserFiles.java | Owner file selection, transfer, failure capture |
+| ../app/src/main/java/com/arb/gptbrowserclient/FileTransfer.java | Safe metadata and stream transfer |
+| ../app/src/main/java/com/arb/gptbrowserclient/DiagnosticEvent.java | Stable categories and allowlisted evidence |
+| ../app/src/main/java/com/arb/gptbrowserclient/DiagnosticReport.java | Typed fields and readable projection/validated codec |
+| ../app/src/main/java/com/arb/gptbrowserclient/DiagnosticHistory.java | App-scope reporting and operation history |
+| ../app/src/main/java/com/arb/gptbrowserclient/DiagnosticStore.java | Atomic bounded validated persistence |
+| ../app/src/main/java/com/arb/gptbrowserclient/DiagnosticRetention.java | Age/count/byte boundaries |
+| ../app/src/main/java/com/arb/gptbrowserclient/PendingOperations.java | Bounded typed interruption markers |
+| ../app/src/main/java/com/arb/gptbrowserclient/DiagnosticActions.java | Exact selected report copy boundary |
+| ../app/src/main/java/com/arb/gptbrowserclient/DiagnosticScreen.java | History/filter/frequency/selection/copy/export |
+| ../app/src/main/res/ | Layout, native resources, icon, backup exclusions |
+| ../app/src/test/ | Synthetic Java tests; exact corrected run pending |
+| implementation/V0.0.1_CANDIDATE.md | Current scope/traceability |
+| implementation/VERIFICATION_ROUTE.md | Prior verification and current route |

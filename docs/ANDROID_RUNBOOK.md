@@ -1,17 +1,15 @@
-# Android runbook — establishment baseline
+# Android runbook — v0.0.1 correction
 
-No Gradle wrapper, modules, SDK/JDK configuration, variants, CI or tasks exist. Do not run guessed commands.
+Current source: isolated feasibility branch; exact revision established by the applicable review/CI run, not the moving branch. Main holds authorized manual CI only.
 
-| Area | Approved design / status |
+| Area | Configuration |
 |---|---|
-| Engine | GeckoView stable; candidate 161.0.20261118180411, exact stable artifacts, integrity and licenses pending |
-| Device | ARM64 Android physical target; no device access authorized |
-| Emulator | x86-64 candidate; no startup authorized |
-| Toolchain | Java 17/XML; proposed minSdk 29, compile/target 36+ subject to verified dependencies; exact Gradle/AGP/JDK/SDK pending |
-| Developer checks | Exact compile/test/lint tasks, variants, environment and trust pending |
-| CI | No workflow in source; verify effective settings before separate activation approval |
-| APK | Architecture-specific development artifact; no size measured |
-| Runtime | Owner-controlled login at approved validation gate; no raw account evidence |
-| Release | Separate identity, signing, backup and checksum requirements pending |
+| Engine | GeckoView 161.0.20261118180411, arm64-v8a/x86_64 separate artifacts |
+| Toolchain | Java 17/XML, AGP 9.4.0, Gradle 9.6.0, compile SDK 37.2, target 36, min 29 |
+| Identity | com.arb.gptbrowserclient release planned; com.arb.gptbrowserclient.dev debug, 0.0.1-dev, versionCode 1; no existing installed baseline |
+| Developer checks | Both debug variants: Java compile, unit tests and lint; strict committed dependency verification; reviewed ordered task graph and environment |
+| Physical target | ARM64; owner-controlled ordinary login and synthetic interactions only at separate approved gate |
+| Emulator | x86-64; no startup under V1/V2 |
+| APK/release | No APK built; separate integration, Build it, acceptance, merge, signing and distribution gates |
 
-Follow adopted Android and execution procedures in [adoption](STANDARDS_ADOPTION.md) and [feasibility design](design/V0.0.1_GECKOVIEW_FEASIBILITY.md). Complete applicable task/variant matrix and safety prerequisites before executable operations.
+Repeatable Gradle bootstrap: use verified binary distribution from https://services.gradle.org/distributions/gradle-9.6.0-bin.zip SHA-256 bbaeb2fef8710818cf0e261201dab964c572f92b942812df0c3620d62a529a01. Unpack only after hash verification on approved runner. No unverified wrapper jar is required; wrapper not installed. Use exact reviewed candidate SHA for sourceRevision and committed gradle/verification-metadata.xml in strict mode. Inspect actual plan, flags and runner/toolchain before running actual tasks. Approved task set: :app:compileArm64DebugJavaWithJavac :app:testArm64DebugUnitTest :app:lintArm64Debug :app:compileX64DebugJavaWithJavac :app:testX64DebugUnitTest :app:lintX64Debug. Never substitute assemble/connected/install/sign tasks in V1. See [verification route](implementation/VERIFICATION_ROUTE.md) for evidence and [dependencies](DEPENDENCY_MAP.md) for unresolved notices/security requirements. Prior source V1 PASS, corrected candidate not yet verified at authoring.
