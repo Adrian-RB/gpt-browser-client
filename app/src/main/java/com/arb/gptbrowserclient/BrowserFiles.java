@@ -32,7 +32,7 @@ final class BrowserFiles {
     BrowserFiles(Activity activity,DiagnosticHistory history,Consumer<DiagnosticEvent> errors,java.util.function.BiConsumer<DiagnosticReport,Boolean> recorded,Runnable saved){
         this.activity=activity;this.history=history;this.errors=errors;this.recorded=recorded;this.saved=saved;
     }
-    private boolean busy(){return pending!=null||download!=null||saving||closed||TRANSFERRING.get();}
+    boolean busy(){return pending!=null||download!=null||saving||closed||TRANSFERRING.get();}
     private void error(DiagnosticEvent.Kind k){errors.accept(new DiagnosticEvent(k));}
     private boolean begin(){
         marker=history.beginPending(PendingOperations.Slot.FILE);

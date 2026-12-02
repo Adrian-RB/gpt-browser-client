@@ -36,6 +36,13 @@ final class BrowserPolicy {
         if("about:blank".equals(value))return !current;
         return !host(value).isEmpty()&&decide(value)==Decision.ALLOW;
     }
+    // Only known ordinary GET destinations; no query, fragment, auth, project or other route replay.
+    // This value stays in process memory and is never sent to diagnostics or saved to disk.
+    static String automaticRecoveryTarget(String value) {
+        if(HOME.equals(value))return HOME;
+        if(value!=null&&value.matches("https://chatgpt\\.com/c/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"))return value;
+        return null;
+    }
     // Diagnostics never receive the URL, hostname, query, or page contents.
     static boolean isServiceHost(String value) {
         String host = host(value);

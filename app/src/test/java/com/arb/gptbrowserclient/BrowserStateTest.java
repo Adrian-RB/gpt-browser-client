@@ -22,6 +22,26 @@ public class BrowserStateTest {
         state.start();state.stop(false);state.paintTimeout();assertFalse(state.stalled);
         state.start();state.paintReset();assertTrue(state.canWatchPaint());
     }
+    @Test public void automaticRecoveryOnlyForPreviouslySuccessfulSafeGetAndIsBounded(){
+        String chat="https://chatgpt.com/c/12345678-1234-1234-1234-123456789abc";
+        BrowserState first=new BrowserState();first.start();first.location(chat);first.stop(true);first.kill();
+        assertEquals(chat,first.claimAutomaticRecovery(1000));assertNull(first.claimAutomaticRecovery(1001));
+        BrowserState second=new BrowserState();second.inheritAutomaticLimit(first);
+        second.start();second.location(chat);second.stop(true);second.kill();
+        assertNull(second.claimAutomaticRecovery(60999));assertEquals(chat,second.claimAutomaticRecovery(61000));
+    }
+    @Test public void neverAutomaticallyRecoverAuthUnfinishedFailedOrCrashedPages(){
+        String[] unsafe={"https://chatgpt.com/c/12345678-1234-1234-1234-123456789abc?x=1","https://chatgpt.com/auth/login","https://auth.openai.com/","https://chatgpt.com.evil.example/","https://chatgpt.com/#form","https://chatgpt.com/g/example"};
+        for(String uri:unsafe){BrowserState s=new BrowserState();s.start();s.location(uri);s.stop(true);s.kill();assertNull(s.claimAutomaticRecovery(1));}
+        BrowserState s=new BrowserState();s.start();s.location(BrowserPolicy.HOME);s.kill();assertNull(s.claimAutomaticRecovery(1));
+        s=new BrowserState();s.start();s.location(BrowserPolicy.HOME);s.stop(false);s.kill();assertNull(s.claimAutomaticRecovery(1));
+        s=new BrowserState();s.start();s.location(BrowserPolicy.HOME);s.stop(true);s.crash();assertNull(s.claimAutomaticRecovery(1));
+    }
+    @Test public void killedSessionIgnoresLateStateAndCompositeCallbacks(){
+        BrowserState s=new BrowserState();s.start();assertTrue(s.firstComposite());assertFalse(s.firstComposite());
+        s.kill();s.start();s.stop(true);s.firstPaint();s.paintReset();s.location(BrowserPolicy.HOME);
+        assertTrue(s.crashed);assertFalse(s.loading);assertFalse(s.painted);assertFalse(s.firstComposite());assertNull(s.claimAutomaticRecovery(1));
+    }
     @Test public void navigationClearsStaleSecurity(){
         BrowserState state=new BrowserState();state.security=1;state.start();
         assertEquals(0,state.security);assertTrue(state.loading);state.stop(false);assertTrue(state.failed);assertFalse(state.loading);

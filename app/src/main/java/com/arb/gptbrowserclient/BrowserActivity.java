@@ -16,10 +16,10 @@ import java.util.List;
 
 public final class BrowserActivity extends Activity {
     private GeckoView view;private GeckoSession active;
-    private TextView hostname,status,errorMessage;private View errorNotice;private ProgressBar progress;
+    private TextView hostname,status,errorMessage;private View errorNotice,recoveryPanel;private ProgressBar progress;
     private Button back,forward,stop,popup,reload;private DiagnosticHistory history;private BrowserFiles files;
     private DiagnosticScreen diagnosticScreen;private BrowserPrompts browserPrompts;
-    private String displayedReport;private boolean detached,foreground;
+    private String displayedReport;private boolean detached,foreground,recoveryInProgress;
     private Runnable paintWatch;
     private android.app.AlertDialog recoveryDialog;
     private final java.util.Set<GeckoSession> reportedLoadErrors=java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
@@ -39,7 +39,7 @@ public final class BrowserActivity extends Activity {
         hostname=findViewById(R.id.hostname);status=findViewById(R.id.status);
         progress=findViewById(R.id.progress);back=findViewById(R.id.back);forward=findViewById(R.id.forward);
         stop=findViewById(R.id.stop);popup=findViewById(R.id.close_popup);reload=findViewById(R.id.reload);
-        errorNotice=findViewById(R.id.error_notice);errorMessage=findViewById(R.id.error_message);
+        errorNotice=findViewById(R.id.error_notice);errorMessage=findViewById(R.id.error_message);recoveryPanel=findViewById(R.id.recovery_panel);
         history=((BrowserApplication)getApplication()).diagnostics();history.note(DiagnosticEvent.Operation.APP_OPEN);
         if(state!=null)history.note(DiagnosticEvent.Operation.APP_RECREATED);
         diagnosticScreen=new DiagnosticScreen(this,history,this::report);
@@ -65,16 +65,16 @@ public final class BrowserActivity extends Activity {
         }catch(RuntimeException failure){report(DiagnosticEvent.failure(DiagnosticEvent.Kind.INIT_FAILED,failure));}
     }
     private boolean live(){return !detached&&!isDestroyed()&&BrowserSessions.owns(this);}
-    private boolean live(GeckoSession session){return live()&&BrowserSessions.known(session);}
+    private boolean live(GeckoSession session){return live()&&BrowserSessions.known(session)&&!BrowserSessions.state(session).crashed;}
     private void navigate(Runnable action){
-        if(active==null||BrowserSessions.state(active).needsRecovery(active.isOpen()))return;
+        if(active==null||BrowserSessions.state(active).recovering||BrowserSessions.state(active).needsRecovery(active.isOpen()))return;
         try{action.run();}catch(RuntimeException failure){report(DiagnosticEvent.failure(DiagnosticEvent.Kind.PAGE_FAILED,failure));}
     }
     private void releaseView(){
         GeckoSession attached=view.getSession();
         if(attached!=null){
             view.releaseSession();history.note(DiagnosticEvent.Operation.SESSION_DETACHED);
-            if(attached.isOpen())attached.setActive(false);
+            if(attached.isOpen()){attached.setActive(false);attached.setPriorityHint(GeckoSession.PRIORITY_DEFAULT);}
         }
     }
     private void attach(GeckoSession session){
@@ -92,8 +92,8 @@ public final class BrowserActivity extends Activity {
         if(view.getSession()!=session){
             view.setSession(session);history.note(DiagnosticEvent.Operation.SESSION_ATTACHED);
         }
-        session.setPriorityHint(GeckoSession.PRIORITY_HIGH);
-        if(foreground)session.setActive(true);
+        session.setPriorityHint(foreground?GeckoSession.PRIORITY_HIGH:GeckoSession.PRIORITY_DEFAULT);
+        session.setActive(foreground);
         render(session);
         if(BrowserSessions.consumeInitialLoad(session))session.loadUri(BrowserPolicy.HOME);
         watchPaint();
@@ -123,11 +123,13 @@ public final class BrowserActivity extends Activity {
         String host=b.hostname.isEmpty()?getString(R.string.host_unknown):b.hostname;
         hostname.setText(getString(R.string.host_security,host,getString(b.security==1?R.string.transport_secure:b.security==2?R.string.transport_not_secure:R.string.transport_unknown)));
         boolean recovery=b.needsRecovery(s.isOpen());
-        back.setEnabled(b.back&&!recovery);forward.setEnabled(b.forward&&!recovery);
+        recoveryPanel.setVisibility(recovery?View.VISIBLE:View.GONE);
+        reload.setEnabled(!b.recovering&&!recoveryInProgress);
+        back.setEnabled(b.back&&!recovery&&!b.recovering);forward.setEnabled(b.forward&&!recovery&&!b.recovering);
         stop.setEnabled(b.loading&&!recovery);progress.setVisibility(b.loading&&!recovery?View.VISIBLE:View.GONE);progress.setProgress(b.progress);
         popup.setVisibility(BrowserSessions.popup()!=null?View.VISIBLE:View.GONE);
         reload.setText(recovery?R.string.recover:R.string.reload);
-        status.setText(b.crashed||!s.isOpen()?R.string.process_stopped:b.stalled?R.string.paint_stalled:b.failed?R.string.failed:b.recovering?R.string.recovering:b.loading?R.string.loading:!b.painted?R.string.waiting_for_paint:R.string.ready);
+        status.setText(b.crashed||!s.isOpen()?R.string.process_stopped:b.stalled?R.string.paint_stalled:b.failed?R.string.failed:b.recovering?R.string.recovering:b.loading?R.string.loading:!b.painted?R.string.waiting_for_paint:b.automaticRecovery?R.string.recovery_review:R.string.ready);
     }
     private void bind(GeckoSession session){
         session.setNavigationDelegate(new GeckoSession.NavigationDelegate(){
@@ -141,7 +143,7 @@ public final class BrowserActivity extends Activity {
             }
             @Override public void onLocationChange(GeckoSession s,String url,List<GeckoSession.PermissionDelegate.ContentPermission> perms,Boolean gesture){
                 if(!live(s))return;history.note(DiagnosticEvent.Operation.LOCATION_COMMITTED);
-                BrowserSessions.state(s).hostname=BrowserPolicy.host(url);render(s);
+                BrowserSessions.state(s).location(url);render(s);
             }
             @Override public GeckoResult<String> onLoadError(GeckoSession s,String uri,org.mozilla.geckoview.WebRequestError error){
                 if(live(s)){reportedLoadErrors.add(s);BrowserSessions.state(s).stop(false);
@@ -203,7 +205,7 @@ public final class BrowserActivity extends Activity {
             @Override public void onCloseRequest(GeckoSession s){if(live()&&BrowserSessions.isPopup(s))closePopup();}
             @Override public void onCrash(GeckoSession s){stopped(s,true);}
             @Override public void onKill(GeckoSession s){stopped(s,false);}
-            @Override public void onFirstComposite(GeckoSession s){if(live(s))history.note(DiagnosticEvent.Operation.FIRST_COMPOSITE);}
+            @Override public void onFirstComposite(GeckoSession s){if(live(s)&&BrowserSessions.state(s).firstComposite())history.note(DiagnosticEvent.Operation.FIRST_COMPOSITE);}
             @Override public void onFirstContentfulPaint(GeckoSession s){
                 if(live(s)){
                     BrowserSessions.state(s).firstPaint();history.note(DiagnosticEvent.Operation.FIRST_PAINT);
@@ -220,12 +222,23 @@ public final class BrowserActivity extends Activity {
                 if(live()&&BrowserSessions.stopped(s,history,crash)){
                     if(s==active){cancelPaintWatch();render(s);}
                     report(crash?DiagnosticEvent.Kind.CONTENT_CRASH:DiagnosticEvent.Kind.CONTENT_KILL);
+                    if(s==active)view.post(()->{
+                        if(!live()||active!=s||!BrowserSessions.state(s).crashed)return;
+                        try{releaseView();}catch(RuntimeException failure){report(DiagnosticEvent.failure(DiagnosticEvent.Kind.SESSION_UNAVAILABLE,failure));}
+                        if(!crash)maybeAutoRecover(s);
+                    });
                 }
             }
         });
     }
+    private void maybeAutoRecover(GeckoSession requested){
+        if(!foreground||!live()||active!=requested||BrowserSessions.isPopup(requested)||
+            recoveryInProgress||recoveryDialog!=null||files.busy()||browserPrompts.busy())return;
+        String target=BrowserSessions.state(requested).claimAutomaticRecovery(android.os.SystemClock.elapsedRealtime());
+        if(target!=null)recover(requested,false,target);
+    }
     private void recoverOrNavigate(boolean home){
-        if(!live())return;
+        if(!live()||recoveryInProgress||(active!=null&&BrowserSessions.state(active).recovering))return;
         try{
             if(active==null){attach(BrowserSessions.active(this));return;}
             if(BrowserSessions.state(active).needsRecovery(active.isOpen())){
@@ -241,15 +254,23 @@ public final class BrowserActivity extends Activity {
             if(home)active.loadUri(BrowserPolicy.HOME);else active.reload();
         }catch(RuntimeException failure){report(DiagnosticEvent.failure(DiagnosticEvent.Kind.RECOVERY_FAILED,failure));}
     }
-    private void recover(GeckoSession requested,boolean home){
+    private void recover(GeckoSession requested,boolean home){recover(requested,home,null);}
+    private void recover(GeckoSession requested,boolean home,String automaticTarget){
+        if(recoveryInProgress||!live()||active!=requested)return;
+        recoveryInProgress=true;
         try{
             history.note(DiagnosticEvent.Operation.RECOVERY_REQUESTED);
-            GeckoSession.SessionState snapshot=home?null:BrowserSessions.recoveryCheckpoint(requested);
-            cancelPaintWatch();releaseView();
-            GeckoSession replacement=BrowserSessions.replace(this,requested);
-            BrowserSessions.state(replacement).recovering=true;
+            GeckoSession.SessionState snapshot=home||automaticTarget!=null?null:BrowserSessions.recoveryCheckpoint(requested);
+            cancelPaintWatch();releaseView();reportedLoadErrors.remove(requested);
+            GeckoSession replacement=BrowserSessions.replace(this,requested,automaticTarget!=null);
+            BrowserState next=BrowserSessions.state(replacement);
+            next.recovering=true;next.automaticRecovery=automaticTarget!=null;
             attach(replacement);
-            if(snapshot!=null){
+            if(automaticTarget!=null){
+                history.note(DiagnosticEvent.Operation.RECOVERY_AUTOMATIC);
+                // Fresh ordinary navigation only. Never restore forms/history or replay a POST automatically.
+                replacement.loadUri(automaticTarget);
+            }else if(snapshot!=null){
                 history.note(DiagnosticEvent.Operation.RECOVERY_RESTORE);
                 replacement.restoreState(snapshot);
             }else{
@@ -262,6 +283,9 @@ public final class BrowserActivity extends Activity {
                 BrowserSessions.state(selected).crash();render(selected);
             }
             report(DiagnosticEvent.failure(DiagnosticEvent.Kind.RECOVERY_FAILED,failure));
+        }finally{
+            recoveryInProgress=false;
+            if(live()&&active!=null)render(active);
         }
     }
     private void closePopup(){
@@ -269,7 +293,7 @@ public final class BrowserActivity extends Activity {
             GeckoSession previous=active;
             boolean attached=BrowserSessions.isPopup(previous);
             if(attached){cancelPaintWatch();releaseView();active=null;}
-            BrowserSessions.closePopup();history.note(DiagnosticEvent.Operation.POPUP_CLOSED);
+            reportedLoadErrors.remove(BrowserSessions.popup());BrowserSessions.closePopup();history.note(DiagnosticEvent.Operation.POPUP_CLOSED);
             if(attached||active==null)attach(BrowserSessions.primary(this));else render(active);
         }catch(RuntimeException failure){report(DiagnosticEvent.failure(DiagnosticEvent.Kind.INIT_FAILED,failure));}
     }
@@ -305,7 +329,7 @@ public final class BrowserActivity extends Activity {
         if(diagnosticScreen!=null)diagnosticScreen.close();
         if(files!=null)files.close();
         if(active!=null){try{releaseView();}catch(RuntimeException failure){history.record(DiagnosticEvent.failure(DiagnosticEvent.Kind.SESSION_UNAVAILABLE,failure));}active=null;}
-        BrowserSessions.release(this);
+        reportedLoadErrors.clear();BrowserSessions.release(this);
     }
     @Override protected void onStart(){super.onStart();if(history!=null)history.note(DiagnosticEvent.Operation.APP_START);}
     @Override protected void onResume(){
@@ -315,6 +339,7 @@ public final class BrowserActivity extends Activity {
             GeckoSession selected=BrowserSessions.active(this);
             if(active!=selected||view.getSession()!=selected||!selected.isOpen()||BrowserSessions.state(selected).crashed)attach(selected);
             else{selected.setPriorityHint(GeckoSession.PRIORITY_HIGH);selected.setActive(true);render(selected);watchPaint();}
+            maybeAutoRecover(selected);
             GeckoSession child=BrowserSessions.popup();if(child!=null&&child!=active)awaitPopup(child,0);
         }catch(RuntimeException failure){report(DiagnosticEvent.failure(DiagnosticEvent.Kind.SESSION_UNAVAILABLE,failure));}
     }
@@ -326,6 +351,9 @@ public final class BrowserActivity extends Activity {
     }
     @Override protected void onStop(){
         if(history!=null)history.note(DiagnosticEvent.Operation.APP_STOP);
+        if(live()&&active!=null&&active.isOpen()&&!BrowserSessions.state(active).crashed)try{
+            active.setActive(false);active.setPriorityHint(GeckoSession.PRIORITY_DEFAULT);
+        }catch(RuntimeException failure){history.record(DiagnosticEvent.failure(DiagnosticEvent.Kind.SESSION_UNAVAILABLE,failure));}
         super.onStop();
     }
     @Override protected void onSaveInstanceState(Bundle state){

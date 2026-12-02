@@ -13,7 +13,7 @@ final class DetachedBrowser {
                 history.record(DiagnosticEvent.Kind.DETACHED_NAVIGATION);return GeckoResult.deny();
             }
             @Override public void onLocationChange(GeckoSession s,String url,List<GeckoSession.PermissionDelegate.ContentPermission> permissions,Boolean gesture){
-                state.hostname=BrowserPolicy.host(url);
+                if(!state.crashed)state.location(url);
             }
             @Override public void onCanGoBack(GeckoSession s,boolean can){state.back=can;}
             @Override public void onCanGoForward(GeckoSession s,boolean can){state.forward=can;}
@@ -56,6 +56,7 @@ final class DetachedBrowser {
             @Override public void onCloseRequest(GeckoSession s){close.run();}
             @Override public void onCrash(GeckoSession s){if(BrowserSessions.stopped(s,history,true))history.record(DiagnosticEvent.Kind.CONTENT_CRASH);}
             @Override public void onKill(GeckoSession s){if(BrowserSessions.stopped(s,history,false))history.record(DiagnosticEvent.Kind.CONTENT_KILL);}
+            @Override public void onFirstComposite(GeckoSession s){if(state.firstComposite())history.note(DiagnosticEvent.Operation.FIRST_COMPOSITE);}
             @Override public void onFirstContentfulPaint(GeckoSession s){state.firstPaint();history.note(DiagnosticEvent.Operation.FIRST_PAINT);}
             @Override public void onPaintStatusReset(GeckoSession s){state.paintReset();history.note(DiagnosticEvent.Operation.PAINT_RESET);}
         });

@@ -32,6 +32,8 @@
     <string name="transport_unknown">Connection security not yet reported</string>
     <string name="process_stopped">Browser session stopped. Use Recover after checking the previous action, or Home to start fresh.</string>
     <string name="recover">Recover</string>
+    <string name="recovery_panel">Browser content is unavailable. Use Recover after checking the previous website action, or Home to open ChatGPT again. Your sign-in profile has not been cleared.</string>
+    <string name="recovery_review">Browser page reopened. Check whether your previous message or action completed; unsent text may need to be entered again.</string>
     <string name="paint_stalled">No browser content has rendered yet. Check the connection; use Recover or Home if the screen remains blank.</string>
     <string name="waiting_for_paint">Waiting for website content</string>
     <string name="recovering">Restoring browser session. Sign-in may need to be restarted.</string>

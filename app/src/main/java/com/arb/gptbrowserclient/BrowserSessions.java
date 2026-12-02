@@ -40,7 +40,7 @@ final class BrowserSessions {
     private static GeckoSession open(Context context){
         GeckoSession replacement=new GeckoSession();
         replacement.open(runtime(context));
-        replacement.setPriorityHint(GeckoSession.PRIORITY_HIGH);
+        replacement.setPriorityHint(GeckoSession.PRIORITY_DEFAULT);
         state(replacement);return replacement;
     }
     static GeckoSession primary(Context context){
@@ -78,13 +78,16 @@ final class BrowserSessions {
     static GeckoSession.SessionState recoveryCheckpoint(GeckoSession session){return checkpoints.get(session);}
     static boolean stopped(GeckoSession session,DiagnosticHistory history,boolean crash){
         if(!known(session)||state(session).crashed)return false;
-        state(session).crash();
+        if(crash)state(session).crash();else state(session).kill();
         history.note(crash?DiagnosticEvent.Operation.CONTENT_CRASHED:DiagnosticEvent.Operation.CONTENT_KILLED);
         return true;
     }
-    static GeckoSession replace(Context context,GeckoSession old){
+    static GeckoSession replace(Context context,GeckoSession old){return replace(context,old,false);}
+    static GeckoSession replace(Context context,GeckoSession old,boolean keepCheckpoint){
         if(!known(old))throw new IllegalStateException("Unknown session");
         GeckoSession replacement=open(context);
+        state(replacement).inheritAutomaticLimit(state(old));
+        if(keepCheckpoint&&checkpoints.containsKey(old))checkpoints.put(replacement,checkpoints.get(old));
         if(isPopup(old))popup=replacement;
         else{primary=replacement;needsInitialLoad=false;}
         clear(old);states.remove(old);checkpoints.remove(old);if(old.isOpen())old.close();

@@ -86,5 +86,6 @@ final class BrowserPrompts implements GeckoSession.PromptDelegate {
         return dialog(activity.getString(R.string.repost_title),activity.getString(R.string.repost_message),
             null,()->p.confirm(AllowOrDeny.ALLOW),()->p.confirm(AllowOrDeny.DENY));
     }
+    boolean busy(){return closed||current!=null;}
     void close(){closed=true;if(current!=null)current.dismiss();}
 }
