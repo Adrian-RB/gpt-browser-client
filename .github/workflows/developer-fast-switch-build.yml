@@ -1,0 +1,319 @@
+name: Developer fast-switch verification and private phone build
+on:
+  push:
+    branches:
+      - chat/v0.0.1-fast-app-switching-ci
+    paths:
+      - '.github/build-requests/fast-switch-build-4566ec11e1994f78b4b34b5ff9d1b04e09fe1ba9.txt'
+permissions:
+  contents: read
+concurrency:
+  group: gbc-fast-switch-build-4566ec1
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.repository == 'Adrian-RB/gpt-browser-client' && github.ref == 'refs/heads/chat/v0.0.1-fast-app-switching-ci' && github.actor_id == '103681480' && github.run_attempt == 1 && github.event_name == 'push' && github.event.sender.id == 103681480 && github.event.deleted == false && github.event.created == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      CANDIDATE_SHA: 4566ec11e1994f78b4b34b5ff9d1b04e09fe1ba9
+      CANDIDATE_TREE: 9e1ac672e9d14e28621a6eccbb75d939bb226658
+    steps:
+      - name: Validate one-time owner-authorized build request
+        if: github.event_name == 'push'
+        shell: bash
+        env:
+          REQUEST_PARENT: ${{ github.event.before }}
+          REQUEST_HEAD: ${{ github.event.after }}
+        run: |
+          set -euo pipefail
+          test "$REQUEST_HEAD" = "$GITHUB_SHA"
+          [[ "$REQUEST_PARENT" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$REQUEST_HEAD" =~ ^[0-9a-f]{40}$ ]]
+          request='.github/build-requests/fast-switch-build-4566ec11e1994f78b4b34b5ff9d1b04e09fe1ba9.txt'
+          check="$RUNNER_TEMP/gbc-request-check"
+          git init --quiet "$check"
+          git -C "$check" remote add origin https://github.com/Adrian-RB/gpt-browser-client.git
+          git -C "$check" -c protocol.file.allow=never fetch --depth=2 origin "$REQUEST_HEAD"
+          test "$(git -C "$check" rev-parse FETCH_HEAD)" = "$REQUEST_HEAD"
+          test "$(git -C "$check" rev-parse FETCH_HEAD^)" = "$REQUEST_PARENT"
+          test "$(git -C "$check" diff --name-status "$REQUEST_PARENT" "$REQUEST_HEAD")" = "$(printf 'A\t%s' "$request")"
+          git -C "$check" show "$REQUEST_HEAD:$request" > "$RUNNER_TEMP/gbc-request.txt"
+          printf 'operation=fast-switch-private-build\ncandidate=%s\nauthorization=issue-3-fast-switch-continue-20261202\nworkflow-parent=%s\n' "$CANDIDATE_SHA" "$REQUEST_PARENT" > "$RUNNER_TEMP/gbc-expected-request.txt"
+          cmp "$RUNNER_TEMP/gbc-request.txt" "$RUNNER_TEMP/gbc-expected-request.txt"
+          echo "Authorized one-time exact candidate build request validated."
+      - name: Prepare exact reviewed source, committed verification metadata and toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/gbc-auth-exec-evidence"
+          mkdir -p "$evidence"
+          git init --quiet "$RUNNER_TEMP/gbc-auth-exec-source"
+          git -C "$RUNNER_TEMP/gbc-auth-exec-source" remote add origin https://github.com/Adrian-RB/gpt-browser-client.git
+          git -C "$RUNNER_TEMP/gbc-auth-exec-source" -c protocol.file.allow=never fetch --depth=1 origin "$CANDIDATE_SHA"
+          git -C "$RUNNER_TEMP/gbc-auth-exec-source" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/gbc-auth-exec-source" rev-parse HEAD)" = "$CANDIDATE_SHA"
+          test "$(git -C "$RUNNER_TEMP/gbc-auth-exec-source" rev-parse HEAD^{tree})" = "$CANDIDATE_TREE"
+          for binding in app/build.gradle:a1b92cb4b3bb92035aae9cc6c95799aff502fca8 build.gradle:5a574e008903674d9ff506a2cc685f3b5a5e08a7 settings.gradle:d9786e448e7fe74d985436ce188b0a241c418a43 gradle.properties:3c5e11311bd5f328c2ef0eef1cf06eda2eaf7eae; do
+            test "$(git -C "$RUNNER_TEMP/gbc-auth-exec-source" rev-parse "HEAD:${binding%%:*}")" = "${binding#*:}"
+          done
+          test -z "$(git -C "$RUNNER_TEMP/gbc-auth-exec-source" status --porcelain)"
+          cp "$RUNNER_TEMP/gbc-auth-exec-source/gradle/verification-metadata.xml" "$evidence/verification-metadata.xml"
+          echo "fb0bf4bcfaef99b726b44b2e1919b9a642317c76f5dd0d00dc139f48c4f4a36b  $evidence/verification-metadata.xml" | sha256sum --check
+          echo "Committed 440-artifact inventory matches verified evidence from run 46783436635"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 2 --max-time 180 \
+            https://services.gradle.org/distributions/gradle-9.6.0-bin.zip -o "$RUNNER_TEMP/gradle.zip"
+          echo "bbaeb2fef8710818cf0e261201dab964c572f92b942812df0c3620d62a529a01  $RUNNER_TEMP/gradle.zip" | sha256sum --check
+          unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
+          case "$ImageVersion" in 20261122.23.1|20261129.29.1) ;; *) echo "Unreviewed runner image: $ImageVersion"; exit 1;; esac
+          test -f "$ANDROID_HOME/platforms/android-37.2/android.jar"
+          test -d "$ANDROID_HOME/build-tools/36.0.0"
+          "$JAVA_HOME_17_X64/bin/java" -version 2>&1 | tee "$evidence/java.txt"
+          cat "$ANDROID_HOME/platforms/android-37.2/source.properties" > "$evidence/sdk.txt"
+          {
+            echo "Image=$ImageVersion"
+            echo "OS=$(. /etc/os-release; echo "$PRETTY_NAME")"
+            echo "Architecture=$RUNNER_ARCH"
+            echo "AndroidJar=$(sha256sum "$ANDROID_HOME/platforms/android-37.2/android.jar" | cut -d' ' -f1)"
+            echo "BuildTools=$(sha256sum "$ANDROID_HOME/build-tools/36.0.0/source.properties" | cut -d' ' -f1)"
+          } | tee "$evidence/environment.txt"
+          grep -Fx 'openjdk version "17.0.21.1" 2026-11-17' "$evidence/java.txt"
+          grep -Fx 'OpenJDK Runtime Environment Temurin-17.0.21.1+2 (build 17.0.21.1+2)' "$evidence/java.txt"
+          case "$ImageVersion" in
+            20261122.23.1) expected=4750a664710f2f8d083e4bc2a2d34d3f76208b77d03a3d5df326bcf0dbfff484;;
+            20261129.29.1) expected=80ce9f27502ed25781cb94956ecbdc3803d5b5149271cdfef1d4cc12a9243581;;
+          esac
+          echo "$expected  $evidence/environment.txt" | sha256sum --check
+          echo "290c788b0ef53c7787706a0dcb153bbe1b7dcfb72f2590b779c9c59fa5d424ea  $evidence/java.txt" | sha256sum --check
+          echo "aff64aedf5df75e73feb8d73f50e71445d93801518d1f39be5e005b21f878372  $evidence/sdk.txt" | sha256sum --check
+          printf 'Candidate=%s\nTree=%s\nWorkflow=%s\nImage=%s\n' "$CANDIDATE_SHA" "$CANDIDATE_TREE" "$GITHUB_SHA" "$ImageVersion" > "$evidence/identity.txt"
+      - name: Guard unchanged reviewed task graphs and exact candidate flags
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/gbc-auth-exec-source"
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export GRADLE_USER_HOME="$RUNNER_TEMP/gbc-auth-exec-gradle-home"
+          evidence="$RUNNER_TEMP/gbc-auth-exec-evidence"
+          verify=(:app:compileArm64DebugJavaWithJavac :app:testArm64DebugUnitTest :app:lintArm64Debug :app:compileX64DebugJavaWithJavac :app:testX64DebugUnitTest :app:lintX64Debug)
+          package=(:app:assembleArm64Debug :app:assembleX64Debug)
+          run_plan() {
+            local label="$1" count="$2" graph="$3" flags="$4"; shift 4
+            mkdir -p "$evidence/$label"
+            printf '%s\n' "--no-daemon --console=plain --dependency-verification strict -PsourceRevision=$CANDIDATE_SHA" > "$evidence/$label/flags.txt"
+            printf '%s\n' "$@" >> "$evidence/$label/flags.txt"
+            "$RUNNER_TEMP/gradle-9.6.0/bin/gradle" --no-daemon --console=plain --dependency-verification strict \
+              -PsourceRevision="$CANDIDATE_SHA" --dry-run "$@" 2>&1 | tee "$evidence/$label/task-plan.log"
+            sed -nE 's/^(:[^ ]+) SKIPPED$/\1/p' "$evidence/$label/task-plan.log" > "$evidence/$label/ordered-tasks.txt"
+            test "$(wc -l < "$evidence/$label/ordered-tasks.txt")" = "$count"
+            echo "$graph  $evidence/$label/ordered-tasks.txt" | sha256sum --check
+            echo "$flags  $evidence/$label/flags.txt" | sha256sum --check
+            cat "$evidence/$label/ordered-tasks.txt"
+            test -z "$(find . -type f -name '*.apk' -print -quit)"
+          }
+          run_plan verify 78 5d8f2e380d6f5ebb530dd1bde4675d4c436a622ce59677c7542ed2385f308f81 1bc230823e0391e3ffc6e6542e547516a4b7071ac4c9b24132b4fd3527c8eb07 "${verify[@]}"
+          run_plan package 85 897f41f8abbb26b70ad44eef6ec74feeab1a9acc0bde2880fa5c4e699c8977df 24dc5260be1dc3a713f1f4af47b82980a296b8b31e41f43a26fa8074ed674fb7 "${package[@]}"
+          echo 'Exact reviewed V1/V3 graphs, flags, environment and source matched; no APK output yet.'
+      - name: Verify bundled reading adapter syntax and synthetic geometry
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/gbc-auth-exec-source"
+          evidence="$RUNNER_TEMP/gbc-auth-exec-evidence"
+          node --version | tee "$evidence/node-version.txt"
+          node --check app/src/main/assets/reading/geometry.js
+          node --check app/src/main/assets/reading/reading.js
+          node --test app/src/test/js/reading-geometry.test.js 2>&1 | tee "$evidence/reading-geometry.log"
+          grep -Fx '# tests 3' "$evidence/reading-geometry.log"
+          grep -Fx '# pass 3' "$evidence/reading-geometry.log"
+          grep -Fx '# fail 0' "$evidence/reading-geometry.log"
+      - name: Execute V1 compile, unit tests and lint on both ABI variants
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/gbc-auth-exec-source"
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export GRADLE_USER_HOME="$RUNNER_TEMP/gbc-auth-exec-gradle-home"
+          evidence="$RUNNER_TEMP/gbc-auth-exec-evidence"
+          "$RUNNER_TEMP/gradle-9.6.0/bin/gradle" --no-daemon --console=plain --dependency-verification strict \
+            -PsourceRevision="$CANDIDATE_SHA" :app:compileArm64DebugJavaWithJavac :app:testArm64DebugUnitTest :app:lintArm64Debug \
+            :app:compileX64DebugJavaWithJavac :app:testX64DebugUnitTest :app:lintX64Debug 2>&1 | tee "$evidence/v1.log"
+      - name: Capture available test and lint reports even on failure
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          source="$RUNNER_TEMP/gbc-auth-exec-source"
+          evidence="$RUNNER_TEMP/gbc-auth-exec-evidence"
+          mkdir -p "$evidence"
+          if test -d "$source/app/build/test-results"; then cp -a "$source/app/build/test-results" "$evidence/"; fi
+          if test -d "$source/app/build/reports"; then cp -a "$source/app/build/reports" "$evidence/"; fi
+          if test -d "$source/app/build/intermediates"; then
+            while IFS= read -r -d '' report; do
+              destination="$evidence/intermediate-lint/${report#"$source/app/build/intermediates/"}"
+              mkdir -p "$(dirname "$destination")"
+              cp "$report" "$destination"
+              if [[ "$report" == *.txt ]]; then cat "$report"; fi
+            done < <(find "$source/app/build/intermediates" -type f -name 'lint-results-*.txt' -print0)
+          fi
+      - name: Verify exact test and lint results; prohibit APK output
+        shell: bash
+        run: |
+          set -euo pipefail
+          source="$RUNNER_TEMP/gbc-auth-exec-source"
+          evidence="$RUNNER_TEMP/gbc-auth-exec-evidence"
+          test -d "$source"
+          test -z "$(find "$source" -type f -name '*.apk' -print -quit)"
+          if test -d "$source/app/build/test-results"; then cp -a "$source/app/build/test-results" "$evidence/"; fi
+          if test -d "$source/app/build/reports"; then cp -a "$source/app/build/reports" "$evidence/"; fi
+          python3 - <<'PY'
+          import pathlib, os, xml.etree.ElementTree as E, json
+          root=pathlib.Path(os.environ['RUNNER_TEMP'])/'gbc-auth-exec-evidence'
+          rows=[]
+          for variant in ('Arm64Debug','X64Debug'):
+              files=list((root/'test-results'/('test'+variant+'UnitTest')).glob('TEST-*.xml'))
+              assert files, 'Missing unit results '+variant
+              suites=[E.parse(p).getroot() for p in files]
+              totals={k:sum(int(s.attrib.get(k,'0')) for s in suites) for k in ('tests','failures','errors','skipped')}
+              assert totals=={'tests':58,'failures':0,'errors':0,'skipped':0}, totals
+              lint=root/'reports'/('lint-results-'+variant[0].lower()+variant[1:]+'.xml')
+              if not lint.exists():
+                  candidates=[p for p in (root/'reports').rglob('lint-results-*.xml') if p.stem.lower().replace('-','')=='lintresults'+variant.lower()]
+                  assert len(candidates)==1, 'Missing lint '+variant
+                  lint=candidates[0]
+              issues=E.parse(lint).getroot().findall('issue')
+              assert not issues, 'Unexpected lint issues '+variant
+              row={'variant':variant,**totals,'lint_issues':len(issues)}
+              rows.append(row);print('V1_RESULT',json.dumps(row))
+          (root/'summary.json').write_text(json.dumps(rows,indent=2))
+          print('No APK output. Runtime acceptance NOT RUN.')
+          PY
+      - name: V3 package only after both exact V1 variant checks pass
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/gbc-auth-exec-source"
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export GRADLE_USER_HOME="$RUNNER_TEMP/gbc-auth-exec-gradle-home"
+          evidence="$RUNNER_TEMP/gbc-auth-exec-evidence"
+          test -s "$evidence/summary.json"
+          test -z "$(find . -type f -name '*.apk' -print -quit)"
+          "$RUNNER_TEMP/gradle-9.6.0/bin/gradle" --no-daemon --console=plain --dependency-verification strict \
+            -PsourceRevision="$CANDIDATE_SHA" :app:assembleArm64Debug :app:assembleX64Debug 2>&1 | tee "$evidence/build.log"
+      - name: Verify APK identity and encrypt private delivery
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          src="$RUNNER_TEMP/gbc-auth-exec-source"
+          evidence="$RUNNER_TEMP/gbc-auth-exec-evidence"
+          out="$RUNNER_TEMP/gbc-auth-exec-encrypted"
+          mkdir -p "$out"
+          cert="$RUNNER_TEMP/gbc-delivery-cert.pem"
+          cat > "$cert" <<'CERT'
+          -----BEGIN CERTIFICATE-----
+          MIIEMTCCApmgAwIBAgIUR176U/7RRpxUuPLQ5Q4Y3+KKU4IwDQYJKoZIhvcNAQEL
+          BQAwKDEmMCQGA1UEAwwdR0JDIHByaXZhdGUgcmVjb3ZlcnkgZGVsaXZlcnkwHhcN
+          MjYxMjAyMTQwODQzWhcNMjYxMjA1MTQwODQzWjAoMSYwJAYDVQQDDB1HQkMgcHJp
+          dmF0ZSByZWNvdmVyeSBkZWxpdmVyeTCCAaIwDQYJKoZIhvcNAQEBBQADggGPADCC
+          AYoCggGBAMthEeRJv+T85N6jQTgb9Ch+4AqNShSBO1jySC7HSmmKrQZFi7vfmXaf
+          HEO0YEZ388btsF/Ow/e3ouxVxBpIbnMfrMO99wrdBSau3VwzIakM9c5SW56TpU32
+          ikVpxl+C7BmlwU0kq2nUuaJnWP2MJgKvwnwMlt6VJeE+A4U6yDPPCaDa4XQ32vz5
+          FOwAZcWruaJbQKCEvSa7t33eV6awvujGD6gQO3NLVUoyFlhR52o/GDGIFNB7IJ1n
+          sLZzkFvEv31BAdhKUW+jWDKjdHmCpJX3shj5tF2/1VtbMFsh4wfxOjddw02tZPEm
+          lW/sx2YepRQN//mSiMWOjFZwxD2WR9Swsgk3H6QZa9GjsyiyWYTuZlF4IOJLB+0O
+          DHNKuzbX+aahDyOriZxxsWYmwA6upch/t4AJ6ZceUJKPWTXu7lr1ne0jTFB0Nk4W
+          eWWGjKcDzjILeuEQIoqWk8SV6yOf4ioGxSunvltVGnJlyYuOVJJ/Q0KP9CCMdlIi
+          blrjatceEwIDAQABo1MwUTAdBgNVHQ4EFgQU3BjYAC8g9JgWQLfELLx2RjwyyR4w
+          HwYDVR0jBBgwFoAU3BjYAC8g9JgWQLfELLx2RjwyyR4wDwYDVR0TAQH/BAUwAwEB
+          /zANBgkqhkiG9w0BAQsFAAOCAYEAp9apqSLBanLb0He6fZWQvZXOcVKfn18qRmba
+          ihBCsB/uQzOC04+3LTghre4ofLVxMOtbsBOlo8+s+EiO12gB0TviQoTfHDMZx2db
+          aqVpnK2wvTk0GHNL3hVaLFNU6YtpBqZOE23jkJE48dPgRzLQOOeeP9Sg1DsHz//2
+          ckLBAQC9+JKGMrVoVX+ScXHmsh49V9J8J2Ro9jcphRpyhuHKGwhOsJ3t6RA3IhL6
+          Vo7mk+2vncgFCsRG/q1XJGzpgu9H2PGfloX1lGe5d9GDyKnue05lGQgBeVQ283Ll
+          uYR/BpvvPTX02wdnxBUPAS3vygFOZgqDIbmMHNjITZmCMfVHMhOa0JybkiIflb8W
+          IeVxqkMRZaLLsv2roEYt1EKqKDvtIvVrYcHdJYup6cZae4sL1m66tW8zZXyoC2hp
+          qwxafYWvkM9yas1wmxPGYfrMuG7k6zAsOIPKPJak3GiuK2w0HqEQwHAkhoWOI/3+
+          3a/IAJvBxBOa0bOZ89yG24p2162V
+          -----END CERTIFICATE-----
+          CERT
+          test "$(openssl x509 -in "$cert" -noout -fingerprint -sha256 | cut -d= -f2 | tr -d :)" = 65D5D82433FD938B3924EBFFCE6A2374EFC8343FE9172E589E75441F95A93EE3
+          sdk="$ANDROID_HOME/build-tools/36.0.0"
+          mapfile -t all < <(find "$src/app/build/outputs/apk" -type f -name '*.apk' | sort)
+          test "${#all[@]}" = 2
+          for pair in arm64:arm64-v8a x64:x86_64; do
+            IFS=: read -r flavor abi <<< "$pair"
+            mapfile -t matches < <(find "$src/app/build/outputs/apk/$flavor/debug" -type f -name '*.apk')
+            test "${#matches[@]}" = 1
+            apk="${matches[0]}"
+            "$sdk/aapt" dump badging "$apk" > "$evidence/$flavor-badging.txt"
+            grep -F "package: name='com.arb.gptbrowserclient.dev' versionCode='1' versionName='0.0.1-dev'" "$evidence/$flavor-badging.txt"
+            grep -Fx "application-debuggable" "$evidence/$flavor-badging.txt"
+            "$sdk/apksigner" verify --verbose --print-certs "$apk" | tee "$evidence/$flavor-signature.txt"
+            grep -F "CN=Android Debug" "$evidence/$flavor-signature.txt"
+            python3 - "$apk" "$abi" "$CANDIDATE_SHA" <<'PY'
+          import sys,zipfile,re
+          apk,abi,sha=sys.argv[1:]
+          with zipfile.ZipFile(apk) as z:
+              names=z.namelist()
+              actual={n.split('/')[1] for n in names if n.startswith('lib/') and n.endswith('.so')}
+              assert actual=={abi},actual
+              assert any(n.endswith('/libxul.so') for n in names)
+              assert 'assets/omni.ja' in names
+              assert all('assets/reading/'+n in names for n in ('manifest.json','geometry.js','reading.js')), 'Reading adapter missing'
+              dex=[z.read(n) for n in names if re.fullmatch(r'classes\d*\.dex',n)]
+              assert any(sha.encode() in d for d in dex), 'Embedded source identity missing'
+              assert any(b'161.0.20261118180411' in d for d in dex),'Engine version missing'
+              print('APK verified: ABI',abi,'DEX files',len(dex))
+          PY
+            filename="gpt-browser-client-0.0.1-dev-$abi.apk"
+            printf '%s  %s\n' "$(sha256sum "$apk" | cut -d' ' -f1)" "$filename" | tee -a "$evidence/APK-SHA256.txt"
+            printf '%s %s bytes\n' "$filename" "$(stat -c%s "$apk")" | tee -a "$evidence/APK-SIZES.txt"
+            openssl cms -encrypt -binary -aes-256-gcm -in "$apk" -outform DER -out "$out/$filename.cms" -recip "$cert" -keyopt rsa_padding_mode:oaep -keyopt rsa_oaep_md:sha256
+            test -s "$out/$filename.cms"
+          done
+          test "$(grep 'Signer #1 certificate SHA-256 digest:' "$evidence/arm64-signature.txt" | cut -d: -f2-)" = "$(grep 'Signer #1 certificate SHA-256 digest:' "$evidence/x64-signature.txt" | cut -d: -f2-)"
+          # Existing owner signer remains strictly outside CI. Retrieve only the already verified
+          # Android apksig library for private offline re-signing; never upload any private key.
+          cache="$RUNNER_TEMP/gbc-auth-exec-gradle-home/caches/modules-2/files-2.1/com.android.tools.build/apksig/9.4.0"
+          mapfile -t tools < <(find "$cache" -type f -name 'apksig-9.4.0.jar')
+          test "${#tools[@]}" = 1
+          echo "7ae2e5980c77d853e3513074ee7c822bbdcdcde1668889d17faa7fe8bc8aa821  ${tools[0]}" | sha256sum --check
+          echo '7ae2e5980c77d853e3513074ee7c822bbdcdcde1668889d17faa7fe8bc8aa821  apksig-9.4.0.jar' > "$evidence/SIGNING-TOOL-SHA256.txt"
+          openssl cms -encrypt -binary -aes-256-gcm -in "${tools[0]}" -outform DER -out "$out/apksig-9.4.0.jar.cms" -recip "$cert" -keyopt rsa_padding_mode:oaep -keyopt rsa_oaep_md:sha256
+          test -s "$out/apksig-9.4.0.jar.cms"
+          (cd "$out" && sha256sum *.cms) | tee "$evidence/CIPHERTEXT-SHA256.txt"
+          test "$(find "$out" -type f | wc -l)" = 3
+          test -z "$(find "$out" "$evidence" -type f \( -name '*.apk' -o -name '*.keystore' -o -name '*.jks' \) -print -quit)"
+          echo 'Only encrypted APKs and the verified signing-tool library may be uploaded. CI signer is temporary; owner signer stays private. Runtime acceptance NOT RUN.'
+      - name: Upload encrypted ARM64 development APK
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: gbc-private-arm64-encrypted
+          path: ${{ runner.temp }}/gbc-auth-exec-encrypted/gpt-browser-client-0.0.1-dev-arm64-v8a.apk.cms
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+      - name: Upload encrypted x86-64 development APK
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: gbc-private-x64-encrypted
+          path: ${{ runner.temp }}/gbc-auth-exec-encrypted/gpt-browser-client-0.0.1-dev-x86_64.apk.cms
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+      - name: Upload encrypted verified signing utility for owner-local re-signing
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: gbc-private-signing-tool-encrypted
+          path: ${{ runner.temp }}/gbc-auth-exec-encrypted/apksig-9.4.0.jar.cms
+          if-no-files-found: error
+          retention-days: 1
+      - name: Preserve exact V1 and V3 evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: fast-switch-v1-v3-evidence
+          path: ${{ runner.temp }}/gbc-auth-exec-evidence/
+          if-no-files-found: error
+          retention-days: 14
