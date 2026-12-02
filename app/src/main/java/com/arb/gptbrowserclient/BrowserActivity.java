@@ -100,6 +100,7 @@ public final class BrowserActivity extends Activity {
         watchPaint();
     }
     void routeCheckpointUnavailable(){report(DiagnosticEvent.Kind.DURABLE_ROUTE_UNAVAILABLE);}
+    void initialRouteUnavailable(GeckoSession session){render(session);routeCheckpointUnavailable();}
     void initialRouteFailed(GeckoSession session,RuntimeException failure){render(session);report(DiagnosticEvent.failure(DiagnosticEvent.Kind.RECOVERY_FAILED,failure));}
     private void cancelPaintWatch(){if(paintWatch!=null){view.removeCallbacks(paintWatch);paintWatch=null;}}
     private void watchPaint(){

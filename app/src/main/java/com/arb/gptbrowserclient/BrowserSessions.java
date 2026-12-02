@@ -66,8 +66,11 @@ final class BrowserSessions {
             state.initialPending=false;state.automaticRecovery=result.target!=null;
             BrowserActivity activity=owner.get();
             if(result.unavailable){
-                if(activity!=null)activity.routeCheckpointUnavailable();
+                // Do not replace an unconfirmed prior checkpoint with Home. The user can choose Home explicitly.
+                state.crash();
+                if(activity!=null)activity.initialRouteUnavailable(session);
                 else history.record(DiagnosticEvent.Kind.DURABLE_ROUTE_UNAVAILABLE);
+                return;
             }
             history.note(result.target==null?DiagnosticEvent.Operation.RECOVERY_HOME:DiagnosticEvent.Operation.DURABLE_ROUTE_CLAIMED,state.diagnosticId);
             try{session.loadUri(result.target==null?BrowserPolicy.HOME:result.target);}
