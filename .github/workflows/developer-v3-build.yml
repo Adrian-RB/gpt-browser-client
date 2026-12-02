@@ -5,11 +5,11 @@ on:
     branches:
       - chat/v0.0.1-content-recovery-ci
     paths:
-      - '.github/build-requests/content-recovery-fb72fb0edc9c52d39b63df6f4abb2c89d77190f0.txt'
+      - '.github/build-requests/content-recovery-d83cfc9a4ff0f12f115841954e063f87f4539d1c.txt'
 permissions:
   contents: read
 concurrency:
-  group: gbc-content-recovery-fb72fb0
+  group: gbc-content-recovery-d83cfc9
   cancel-in-progress: false
 jobs:
   build:
@@ -17,8 +17,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
-      CANDIDATE_SHA: fb72fb0edc9c52d39b63df6f4abb2c89d77190f0
-      CANDIDATE_TREE: c90c744853bf8c83cdfe268541a9a2ac3311c794
+      CANDIDATE_SHA: d83cfc9a4ff0f12f115841954e063f87f4539d1c
+      CANDIDATE_TREE: 775f1e25e9dce1a9804ad075f28a2296ddd4e8d4
     steps:
       - name: Validate one-time owner-authorized build request
         if: github.event_name == 'push'
@@ -31,7 +31,7 @@ jobs:
           test "$REQUEST_HEAD" = "$GITHUB_SHA"
           [[ "$REQUEST_PARENT" =~ ^[0-9a-f]{40}$ ]]
           [[ "$REQUEST_HEAD" =~ ^[0-9a-f]{40}$ ]]
-          request='.github/build-requests/content-recovery-fb72fb0edc9c52d39b63df6f4abb2c89d77190f0.txt'
+          request='.github/build-requests/content-recovery-d83cfc9a4ff0f12f115841954e063f87f4539d1c.txt'
           check="$RUNNER_TEMP/gbc-request-check"
           git init --quiet "$check"
           git -C "$check" remote add origin https://github.com/Adrian-RB/gpt-browser-client.git
@@ -112,8 +112,8 @@ jobs:
             cat "$evidence/$label/ordered-tasks.txt"
             test -z "$(find . -type f -name '*.apk' -print -quit)"
           }
-          run_plan verify 78 5d8f2e380d6f5ebb530dd1bde4675d4c436a622ce59677c7542ed2385f308f81 685a34a1d2cff2b6f0316ba7fb99a0935946c3eabb6caa105eb1a209e8d65512 "${verify[@]}"
-          run_plan package 85 897f41f8abbb26b70ad44eef6ec74feeab1a9acc0bde2880fa5c4e699c8977df d263f11e13773f4c4ae4deb3d0944b6207e48f051488e5ce59d29b3e3250ba75 "${package[@]}"
+          run_plan verify 78 5d8f2e380d6f5ebb530dd1bde4675d4c436a622ce59677c7542ed2385f308f81 4f73c689f2a7dc63eb1e9587e838fb1c00050c82c4379df5e018bb8e23d4d06b "${verify[@]}"
+          run_plan package 85 897f41f8abbb26b70ad44eef6ec74feeab1a9acc0bde2880fa5c4e699c8977df 10cb4354aec9fee0546e195cf3fd5831275ee1982948906ff22b567ca26e6bda "${package[@]}"
           echo 'Exact reviewed V1/V3 graphs, flags, environment and source matched; no APK output yet.'
       - name: Execute V1 compile, unit tests and lint on both ABI variants
         shell: bash
