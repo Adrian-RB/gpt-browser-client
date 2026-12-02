@@ -1,33 +1,33 @@
-name: Developer WP05 V2 verification (manual only)
+name: Developer WP05 correction plan (manual only)
 on:
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  v2:
+  plan:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
-      CANDIDATE_SHA: 4cba65aba5b74d27b3e3f755e68f61b8a2e13ed6
-      CANDIDATE_TREE: 6509c06d1abb5c5b020542133f260f8d73f87905
+      CANDIDATE_SHA: 81571e6f4a21478c827c43e277488cf6720f1584
+      CANDIDATE_TREE: 907d8819385df2ed601a85f6e2fcdc4ad966062c
     steps:
       - name: Prepare exact reviewed source, committed verification metadata and toolchain
         shell: bash
         run: |
           set -euo pipefail
-          evidence="$RUNNER_TEMP/gbc-v2-evidence"
+          evidence="$RUNNER_TEMP/gbc-auth-plan-evidence"
           mkdir -p "$evidence"
-          git init --quiet "$RUNNER_TEMP/gbc-v2-source"
-          git -C "$RUNNER_TEMP/gbc-v2-source" remote add origin https://github.com/Adrian-RB/gpt-browser-client.git
-          git -C "$RUNNER_TEMP/gbc-v2-source" -c protocol.file.allow=never fetch --depth=1 origin "$CANDIDATE_SHA"
-          git -C "$RUNNER_TEMP/gbc-v2-source" checkout --detach FETCH_HEAD
-          test "$(git -C "$RUNNER_TEMP/gbc-v2-source" rev-parse HEAD)" = "$CANDIDATE_SHA"
-          test "$(git -C "$RUNNER_TEMP/gbc-v2-source" rev-parse HEAD^{tree})" = "$CANDIDATE_TREE"
+          git init --quiet "$RUNNER_TEMP/gbc-auth-plan-source"
+          git -C "$RUNNER_TEMP/gbc-auth-plan-source" remote add origin https://github.com/Adrian-RB/gpt-browser-client.git
+          git -C "$RUNNER_TEMP/gbc-auth-plan-source" -c protocol.file.allow=never fetch --depth=1 origin "$CANDIDATE_SHA"
+          git -C "$RUNNER_TEMP/gbc-auth-plan-source" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/gbc-auth-plan-source" rev-parse HEAD)" = "$CANDIDATE_SHA"
+          test "$(git -C "$RUNNER_TEMP/gbc-auth-plan-source" rev-parse HEAD^{tree})" = "$CANDIDATE_TREE"
           for binding in app/build.gradle:a1b92cb4b3bb92035aae9cc6c95799aff502fca8 build.gradle:5a574e008903674d9ff506a2cc685f3b5a5e08a7 settings.gradle:d9786e448e7fe74d985436ce188b0a241c418a43 gradle.properties:3c5e11311bd5f328c2ef0eef1cf06eda2eaf7eae; do
-            test "$(git -C "$RUNNER_TEMP/gbc-v2-source" rev-parse "HEAD:${binding%%:*}")" = "${binding#*:}"
+            test "$(git -C "$RUNNER_TEMP/gbc-auth-plan-source" rev-parse "HEAD:${binding%%:*}")" = "${binding#*:}"
           done
-          test -z "$(git -C "$RUNNER_TEMP/gbc-v2-source" status --porcelain)"
-          cp "$RUNNER_TEMP/gbc-v2-source/gradle/verification-metadata.xml" "$evidence/verification-metadata.xml"
+          test -z "$(git -C "$RUNNER_TEMP/gbc-auth-plan-source" status --porcelain)"
+          cp "$RUNNER_TEMP/gbc-auth-plan-source/gradle/verification-metadata.xml" "$evidence/verification-metadata.xml"
           echo "fb0bf4bcfaef99b726b44b2e1919b9a642317c76f5dd0d00dc139f48c4f4a36b  $evidence/verification-metadata.xml" | sha256sum --check
           echo "Committed 440-artifact inventory matches verified evidence from run 46783436635"
           curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 2 --max-time 180 \
@@ -50,67 +50,38 @@ jobs:
           grep -Fx 'OpenJDK Runtime Environment Temurin-17.0.21.1+2 (build 17.0.21.1+2)' "$evidence/java.txt"
           echo "4750a664710f2f8d083e4bc2a2d34d3f76208b77d03a3d5df326bcf0dbfff484  $evidence/environment.txt" | sha256sum --check
           printf 'Candidate=%s\nTree=%s\nWorkflow=%s\nImage=%s\n' "$CANDIDATE_SHA" "$CANDIDATE_TREE" "$GITHUB_SHA" "$ImageVersion" > "$evidence/identity.txt"
-      - name: Require reviewed unchanged task graph and execute V2 on integrated source
+      - name: Inspect actual V1 and V3 task graphs only
         shell: bash
         run: |
           set -euo pipefail
-          cd "$RUNNER_TEMP/gbc-v2-source"
+          cd "$RUNNER_TEMP/gbc-auth-plan-source"
           export JAVA_HOME="$JAVA_HOME_17_X64"
-          export GRADLE_USER_HOME="$RUNNER_TEMP/gbc-v2-gradle-home"
-          evidence="$RUNNER_TEMP/gbc-v2-evidence"
-          tasks=(:app:compileArm64DebugJavaWithJavac :app:testArm64DebugUnitTest :app:lintArm64Debug :app:compileX64DebugJavaWithJavac :app:testX64DebugUnitTest :app:lintX64Debug)
-          printf '%s\n' "--no-daemon --console=plain --dependency-verification strict -PsourceRevision=$CANDIDATE_SHA" > "$evidence/flags.txt"
-          printf '%s\n' "${tasks[@]}" >> "$evidence/flags.txt"
-          "$RUNNER_TEMP/gradle-9.6.0/bin/gradle" --no-daemon --console=plain --dependency-verification strict \
-            -PsourceRevision="$CANDIDATE_SHA" --dry-run "${tasks[@]}" 2>&1 | tee "$evidence/task-plan.log"
-          sed -nE 's/^(:[^ ]+) SKIPPED$/\1/p' "$evidence/task-plan.log" > "$evidence/ordered-tasks.txt"
-          test -s "$evidence/ordered-tasks.txt"
-          cat "$evidence/ordered-tasks.txt"
-          sha256sum "$evidence/ordered-tasks.txt" "$evidence/flags.txt" "$evidence/environment.txt"
-          test -z "$(find . -type f -name '*.apk' -print -quit)"
-          # Graph independently inspected from 46784107332; all build and app blobs unchanged.
-          echo "5d8f2e380d6f5ebb530dd1bde4675d4c436a622ce59677c7542ed2385f308f81  $evidence/ordered-tasks.txt" | sha256sum --check
-          test "$(wc -l < "$evidence/ordered-tasks.txt")" = 78
-          "$RUNNER_TEMP/gradle-9.6.0/bin/gradle" --no-daemon --console=plain --dependency-verification strict \
-            -PsourceRevision="$CANDIDATE_SHA" "${tasks[@]}" 2>&1 | tee "$evidence/v2.log"
-      - name: Verify exact test and lint results; prohibit APK output
-        if: always()
-        shell: bash
-        run: |
-          set -euo pipefail
-          source="$RUNNER_TEMP/gbc-v2-source"
-          evidence="$RUNNER_TEMP/gbc-v2-evidence"
-          test -d "$source"
-          test -z "$(find "$source" -type f -name '*.apk' -print -quit)"
-          if test -d "$source/app/build/test-results"; then cp -a "$source/app/build/test-results" "$evidence/"; fi
-          if test -d "$source/app/build/reports"; then cp -a "$source/app/build/reports" "$evidence/"; fi
-          python3 - <<'PY'
-          import pathlib, os, xml.etree.ElementTree as E, json
-          root=pathlib.Path(os.environ['RUNNER_TEMP'])/'gbc-v2-evidence'
-          rows=[]
-          for variant in ('Arm64Debug','X64Debug'):
-              files=list((root/'test-results'/('test'+variant+'UnitTest')).glob('TEST-*.xml'))
-              assert files, 'Missing unit results '+variant
-              suites=[E.parse(p).getroot() for p in files]
-              totals={k:sum(int(s.attrib.get(k,'0')) for s in suites) for k in ('tests','failures','errors','skipped')}
-              assert totals=={'tests':35,'failures':0,'errors':0,'skipped':0}, totals
-              lint=root/'reports'/('lint-results-'+variant[0].lower()+variant[1:]+'.xml')
-              if not lint.exists():
-                  candidates=[p for p in (root/'reports').rglob('lint-results-*.xml') if p.stem.lower().replace('-','')=='lintresults'+variant.lower()]
-                  assert len(candidates)==1, 'Missing lint '+variant
-                  lint=candidates[0]
-              issues=E.parse(lint).getroot().findall('issue')
-              assert not issues, 'Unexpected lint issues '+variant
-              row={'variant':variant,**totals,'lint_issues':len(issues)}
-              rows.append(row);print('V2_RESULT',json.dumps(row))
-          (root/'summary.json').write_text(json.dumps(rows,indent=2))
-          print('No APK output. Runtime acceptance NOT RUN.')
-          PY
-      - name: Preserve V2 evidence
+          export GRADLE_USER_HOME="$RUNNER_TEMP/gbc-auth-plan-gradle-home"
+          evidence="$RUNNER_TEMP/gbc-auth-plan-evidence"
+          verify=(:app:compileArm64DebugJavaWithJavac :app:testArm64DebugUnitTest :app:lintArm64Debug :app:compileX64DebugJavaWithJavac :app:testX64DebugUnitTest :app:lintX64Debug)
+          package=(:app:assembleArm64Debug :app:assembleX64Debug)
+          run_plan() {
+            local label="$1" count="$2" graph="$3" flags="$4"; shift 4
+            mkdir -p "$evidence/$label"
+            printf '%s\n' "--no-daemon --console=plain --dependency-verification strict -PsourceRevision=$CANDIDATE_SHA" > "$evidence/$label/flags.txt"
+            printf '%s\n' "$@" >> "$evidence/$label/flags.txt"
+            "$RUNNER_TEMP/gradle-9.6.0/bin/gradle" --no-daemon --console=plain --dependency-verification strict \
+              -PsourceRevision="$CANDIDATE_SHA" --dry-run "$@" 2>&1 | tee "$evidence/$label/task-plan.log"
+            sed -nE 's/^(:[^ ]+) SKIPPED$/\1/p' "$evidence/$label/task-plan.log" > "$evidence/$label/ordered-tasks.txt"
+            test "$(wc -l < "$evidence/$label/ordered-tasks.txt")" = "$count"
+            echo "$graph  $evidence/$label/ordered-tasks.txt" | sha256sum --check
+            echo "$flags  $evidence/$label/flags.txt" | sha256sum --check
+            cat "$evidence/$label/ordered-tasks.txt"
+            test -z "$(find . -type f -name '*.apk' -print -quit)"
+          }
+          run_plan verify 78 5d8f2e380d6f5ebb530dd1bde4675d4c436a622ce59677c7542ed2385f308f81 a1a045e95cf61e4b4f8a75e301d97676b16406edb947fe3c6ee93b1bc59ea663 "${verify[@]}"
+          run_plan package 85 897f41f8abbb26b70ad44eef6ec74feeab1a9acc0bde2880fa5c4e699c8977df 90a47f6e4cf66c4f9abf30ab7f2c56ff5c266f0f0e57eebf220de834fec6dcd3 "${package[@]}"
+          echo 'Plan-only: no compile, tests, lint, APK or runtime executed.'
+      - name: Preserve correction task-plan evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: wp05-v2-evidence
-          path: ${{ runner.temp }}/gbc-v2-evidence/
+          name: auth-lifecycle-plan-evidence
+          path: ${{ runner.temp }}/gbc-auth-plan-evidence/
           if-no-files-found: error
           retention-days: 14
