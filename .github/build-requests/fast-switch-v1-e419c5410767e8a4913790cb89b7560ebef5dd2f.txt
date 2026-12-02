@@ -1,0 +1,4 @@
+operation=fast-switch-v1
+candidate=e419c5410767e8a4913790cb89b7560ebef5dd2f
+authorization=issue-3-fast-switch-v1-20261202
+workflow-parent=ddd11629f67d7562e200384c4175015d02c39185
