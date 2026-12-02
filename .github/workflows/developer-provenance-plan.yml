@@ -8,8 +8,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
-      CANDIDATE_SHA: 7476f5e2b098ceddd89bb17eb62aa7eeb601d5ac
-      CANDIDATE_TREE: dc09cac8ac68b5890a279a3e100205067cf82fc9
+      CANDIDATE_SHA: 61178e15324d23fcdc27f9640c12cbac70a77af1
+      CANDIDATE_TREE: 089e0cb72235397c93f89f6024fddbaf8ef3396d
     steps:
       - name: Prepare exact reviewed source, committed verification metadata and toolchain
         shell: bash
@@ -23,13 +23,13 @@ jobs:
           git -C "$RUNNER_TEMP/gbc-plan-source" checkout --detach FETCH_HEAD
           test "$(git -C "$RUNNER_TEMP/gbc-plan-source" rev-parse HEAD)" = "$CANDIDATE_SHA"
           test "$(git -C "$RUNNER_TEMP/gbc-plan-source" rev-parse HEAD^{tree})" = "$CANDIDATE_TREE"
-          for binding in app/build.gradle:6129eadc4214a3f16c1e2b9b1fed573d3902a34e build.gradle:5a574e008903674d9ff506a2cc685f3b5a5e08a7 settings.gradle:d9786e448e7fe74d985436ce188b0a241c418a43 gradle.properties:3c5e11311bd5f328c2ef0eef1cf06eda2eaf7eae; do
+          for binding in app/build.gradle:a1b92cb4b3bb92035aae9cc6c95799aff502fca8 build.gradle:5a574e008903674d9ff506a2cc685f3b5a5e08a7 settings.gradle:d9786e448e7fe74d985436ce188b0a241c418a43 gradle.properties:3c5e11311bd5f328c2ef0eef1cf06eda2eaf7eae; do
             test "$(git -C "$RUNNER_TEMP/gbc-plan-source" rev-parse "HEAD:${binding%%:*}")" = "${binding#*:}"
           done
           test -z "$(git -C "$RUNNER_TEMP/gbc-plan-source" status --porcelain)"
           cp "$RUNNER_TEMP/gbc-plan-source/gradle/verification-metadata.xml" "$evidence/verification-metadata.xml"
-          echo "154da71a9a457a630499ffe17b385ca2d5e3ab832a1a0fa68f9aadb205a7882e  $evidence/verification-metadata.xml" | sha256sum --check
-          echo "Committed 432-artifact inventory matches prior verified evidence from run 46727048344"
+          echo "fb0bf4bcfaef99b726b44b2e1919b9a642317c76f5dd0d00dc139f48c4f4a36b  $evidence/verification-metadata.xml" | sha256sum --check
+          echo "Committed 440-artifact inventory matches verified evidence from run 46783436635"
           curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 2 --max-time 180 \
             https://services.gradle.org/distributions/gradle-9.6.0-bin.zip -o "$RUNNER_TEMP/gradle.zip"
           echo "bbaeb2fef8710818cf0e261201dab964c572f92b942812df0c3620d62a529a01  $RUNNER_TEMP/gradle.zip" | sha256sum --check
