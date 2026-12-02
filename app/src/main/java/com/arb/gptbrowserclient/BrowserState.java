@@ -6,7 +6,7 @@ final class BrowserState {
     boolean back,forward,loading,failed,crashed,painted,stalled,recovering;
     int progress,security; // 0 unknown, 1 secure, 2 not secure
     void start(){loading=true;failed=false;painted=false;stalled=false;progress=0;security=0;}
-    void firstPaint(){painted=true;stalled=false;}
+    void firstPaint(){if(!crashed){painted=true;stalled=false;}}
     void paintReset(){painted=false;stalled=false;}
     boolean needsRecovery(boolean open){return crashed||!open||stalled;}
     boolean canWatchPaint(){return !painted&&!failed&&!crashed&&!stalled;}

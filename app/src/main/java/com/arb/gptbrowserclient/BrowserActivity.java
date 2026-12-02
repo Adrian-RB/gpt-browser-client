@@ -65,6 +65,7 @@ public final class BrowserActivity extends Activity {
         }catch(RuntimeException failure){report(DiagnosticEvent.failure(DiagnosticEvent.Kind.INIT_FAILED,failure));}
     }
     private boolean live(){return !detached&&!isDestroyed()&&BrowserSessions.owns(this);}
+    private boolean live(GeckoSession session){return live()&&BrowserSessions.known(session);}
     private void navigate(Runnable action){
         if(active==null||BrowserSessions.state(active).needsRecovery(active.isOpen()))return;
         try{action.run();}catch(RuntimeException failure){report(DiagnosticEvent.failure(DiagnosticEvent.Kind.PAGE_FAILED,failure));}
@@ -83,6 +84,7 @@ public final class BrowserActivity extends Activity {
         active=session;bind(session);
         BrowserState b=BrowserSessions.state(session);
         if(!session.isOpen()){
+            releaseView();
             if(!b.crashed){b.crash();history.note(DiagnosticEvent.Operation.SESSION_CLOSED);report(DiagnosticEvent.Kind.SESSION_UNAVAILABLE);}
             render(session);return;
         }
@@ -113,6 +115,7 @@ public final class BrowserActivity extends Activity {
         if(child.isOpen()||BrowserSessions.state(child).crashed){
             try{attach(child);}catch(RuntimeException failure){report(DiagnosticEvent.failure(DiagnosticEvent.Kind.INIT_FAILED,failure));}
         }else if(attempt<40)view.postDelayed(()->awaitPopup(child,attempt+1),50);
+        else if(active!=null)render(active);
     }
     private void render(GeckoSession s){
         if(s!=active||!live())return;
@@ -122,14 +125,14 @@ public final class BrowserActivity extends Activity {
         boolean recovery=b.needsRecovery(s.isOpen());
         back.setEnabled(b.back&&!recovery);forward.setEnabled(b.forward&&!recovery);
         stop.setEnabled(b.loading&&!recovery);progress.setVisibility(b.loading&&!recovery?View.VISIBLE:View.GONE);progress.setProgress(b.progress);
-        popup.setVisibility(BrowserSessions.isPopup(s)?View.VISIBLE:View.GONE);
+        popup.setVisibility(BrowserSessions.popup()!=null?View.VISIBLE:View.GONE);
         reload.setText(recovery?R.string.recover:R.string.reload);
         status.setText(b.crashed||!s.isOpen()?R.string.process_stopped:b.stalled?R.string.paint_stalled:b.failed?R.string.failed:b.recovering?R.string.recovering:b.loading?R.string.loading:!b.painted?R.string.waiting_for_paint:R.string.ready);
     }
     private void bind(GeckoSession session){
         session.setNavigationDelegate(new GeckoSession.NavigationDelegate(){
             @Override public GeckoResult<AllowOrDeny> onLoadRequest(GeckoSession s,LoadRequest request){
-                if(!live())return GeckoResult.deny();
+                if(!live(s))return GeckoResult.deny();
                 history.note(DiagnosticEvent.Operation.NAVIGATION_REQUEST);
                 BrowserPolicy.Decision d=BrowserPolicy.decide(request.uri);
                 if(d==BrowserPolicy.Decision.ALLOW)return GeckoResult.fromValue(AllowOrDeny.ALLOW);
@@ -137,18 +140,18 @@ public final class BrowserActivity extends Activity {
                 return browserPrompts.confirmExternal(request.uri,()->report(DiagnosticEvent.Kind.EXTERNAL_OPEN_FAILED));
             }
             @Override public void onLocationChange(GeckoSession s,String url,List<GeckoSession.PermissionDelegate.ContentPermission> perms,Boolean gesture){
-                if(!live())return;history.note(DiagnosticEvent.Operation.LOCATION_COMMITTED);
+                if(!live(s))return;history.note(DiagnosticEvent.Operation.LOCATION_COMMITTED);
                 BrowserSessions.state(s).hostname=BrowserPolicy.host(url);render(s);
             }
             @Override public GeckoResult<String> onLoadError(GeckoSession s,String uri,org.mozilla.geckoview.WebRequestError error){
-                if(live()){reportedLoadErrors.add(s);BrowserSessions.state(s).stop(false);
+                if(live(s)){reportedLoadErrors.add(s);BrowserSessions.state(s).stop(false);
                     report(DiagnosticEvent.engineFailure(DiagnosticEvent.Kind.PAGE_FAILED,error.code,error.category,error));render(s);}
                 return null; // Halt failed navigation; the native error banner provides recovery. No certificate exception.
             }
-            @Override public void onCanGoBack(GeckoSession s,boolean can){if(live()){BrowserSessions.state(s).back=can;render(s);}}
-            @Override public void onCanGoForward(GeckoSession s,boolean can){if(live()){BrowserSessions.state(s).forward=can;render(s);}}
+            @Override public void onCanGoBack(GeckoSession s,boolean can){if(live(s)){BrowserSessions.state(s).back=can;render(s);}}
+            @Override public void onCanGoForward(GeckoSession s,boolean can){if(live(s)){BrowserSessions.state(s).forward=can;render(s);}}
             @Override public GeckoResult<GeckoSession> onNewSession(GeckoSession s,String uri){
-                if(!live())return GeckoResult.fromValue(null);history.note(DiagnosticEvent.Operation.POPUP_REQUESTED);
+                if(!live(s))return GeckoResult.fromValue(null);history.note(DiagnosticEvent.Operation.POPUP_REQUESTED);
                 BrowserPolicy.Decision d=BrowserPolicy.decide(uri);
                 if(d==BrowserPolicy.Decision.DENY){report(DiagnosticEvent.Kind.UNSAFE_NAVIGATION);return GeckoResult.fromValue(null);}
                 if(d==BrowserPolicy.Decision.CONFIRM)return browserPrompts.confirmExternal(uri,()->report(DiagnosticEvent.Kind.EXTERNAL_OPEN_FAILED)).map(ignored->(GeckoSession)null);
@@ -160,24 +163,24 @@ public final class BrowserActivity extends Activity {
         });
         session.setProgressDelegate(new GeckoSession.ProgressDelegate(){
             @Override public void onPageStart(GeckoSession s,String url){
-                if(!live())return;reportedLoadErrors.remove(s);history.note(DiagnosticEvent.Operation.PAGE_STARTED);
+                if(!live(s))return;reportedLoadErrors.remove(s);history.note(DiagnosticEvent.Operation.PAGE_STARTED);
                 BrowserSessions.state(s).start();render(s);
                 if(BrowserSessions.isPopup(s)&&active!=s)view.post(()->awaitPopup(s,0));
                 if(s==active)watchPaint();
             }
-            @Override public void onProgressChange(GeckoSession s,int value){if(live()){BrowserSessions.state(s).progress=Math.max(0,Math.min(100,value));render(s);}}
+            @Override public void onProgressChange(GeckoSession s,int value){if(live(s)){BrowserSessions.state(s).progress=Math.max(0,Math.min(100,value));render(s);}}
             @Override public void onPageStop(GeckoSession s,boolean success){
-                if(!live())return;BrowserSessions.state(s).stop(success);BrowserSessions.state(s).recovering=false;render(s);
+                if(!live(s))return;BrowserSessions.state(s).stop(success);BrowserSessions.state(s).recovering=false;render(s);
                 if(s==active&&!success)cancelPaintWatch();
                 history.note(success?DiagnosticEvent.Operation.PAGE_SUCCEEDED:DiagnosticEvent.Operation.PAGE_FAILED);
                 if(!success&&!reportedLoadErrors.remove(s))report(DiagnosticEvent.Kind.PAGE_FAILED);
                 else reportedLoadErrors.remove(s);
             }
             @Override public void onSecurityChange(GeckoSession s,SecurityInformation info){
-                if(live()){BrowserSessions.state(s).security=info.isSecure?1:2;render(s);}
+                if(live(s)){BrowserSessions.state(s).security=info.isSecure?1:2;render(s);}
             }
             @Override public void onSessionStateChange(GeckoSession s,GeckoSession.SessionState snapshot){
-                if(live())BrowserSessions.checkpoint(s,snapshot,history);
+                if(live(s))BrowserSessions.checkpoint(s,snapshot,history);
             }
         });
         session.setPromptDelegate(browserPrompts);
@@ -193,19 +196,22 @@ public final class BrowserActivity extends Activity {
             }
         });
         session.setContentDelegate(new GeckoSession.ContentDelegate(){
-            @Override public void onExternalResponse(GeckoSession s,org.mozilla.geckoview.WebResponse response){files.save(response);}
+            @Override public void onExternalResponse(GeckoSession s,org.mozilla.geckoview.WebResponse response){
+                if(live(s))files.save(response);
+                else try{if(response.body!=null)response.body.close();}catch(java.io.IOException failure){history.record(DiagnosticEvent.failure(DiagnosticEvent.Kind.FILE_INTERRUPTED,failure));}
+            }
             @Override public void onCloseRequest(GeckoSession s){if(live()&&BrowserSessions.isPopup(s))closePopup();}
             @Override public void onCrash(GeckoSession s){stopped(s,true);}
             @Override public void onKill(GeckoSession s){stopped(s,false);}
-            @Override public void onFirstComposite(GeckoSession s){if(live())history.note(DiagnosticEvent.Operation.FIRST_COMPOSITE);}
+            @Override public void onFirstComposite(GeckoSession s){if(live(s))history.note(DiagnosticEvent.Operation.FIRST_COMPOSITE);}
             @Override public void onFirstContentfulPaint(GeckoSession s){
-                if(live()&&BrowserSessions.known(s)){
+                if(live(s)){
                     BrowserSessions.state(s).firstPaint();history.note(DiagnosticEvent.Operation.FIRST_PAINT);
                     if(s==active){cancelPaintWatch();render(s);}
                 }
             }
             @Override public void onPaintStatusReset(GeckoSession s){
-                if(live()&&BrowserSessions.known(s)){
+                if(live(s)){
                     BrowserSessions.state(s).paintReset();history.note(DiagnosticEvent.Operation.PAINT_RESET);
                     if(s==active){render(s);watchPaint();}
                 }
@@ -228,7 +234,7 @@ public final class BrowserActivity extends Activity {
                 GeckoSession requested=active;
                 recoveryDialog=new android.app.AlertDialog.Builder(this).setTitle(R.string.recover)
                     .setMessage(R.string.recovery_message).setPositiveButton(R.string.continue_action,(d,w)->{
-                        if(live()&&active==requested)recover(requested,false);
+                        if(live()&&active==requested&&BrowserSessions.state(requested).needsRecovery(requested.isOpen()))recover(requested,false);
                     }).setNegativeButton(R.string.cancel,null).create();
                 recoveryDialog.setOnDismissListener(d->recoveryDialog=null);recoveryDialog.show();return;
             }
@@ -238,7 +244,7 @@ public final class BrowserActivity extends Activity {
     private void recover(GeckoSession requested,boolean home){
         try{
             history.note(DiagnosticEvent.Operation.RECOVERY_REQUESTED);
-            GeckoSession.SessionState snapshot=home?null:BrowserSessions.takeCheckpoint(requested);
+            GeckoSession.SessionState snapshot=home?null:BrowserSessions.recoveryCheckpoint(requested);
             cancelPaintWatch();releaseView();
             GeckoSession replacement=BrowserSessions.replace(this,requested);
             BrowserSessions.state(replacement).recovering=true;
@@ -251,7 +257,10 @@ public final class BrowserActivity extends Activity {
                 replacement.loadUri(BrowserPolicy.HOME);
             }
         }catch(RuntimeException failure){
-            if(active!=null&&BrowserSessions.known(active)){BrowserSessions.state(active).crash();render(active);}
+            if(live()){
+                GeckoSession selected=BrowserSessions.active(this);active=selected;
+                BrowserSessions.state(selected).crash();render(selected);
+            }
             report(DiagnosticEvent.failure(DiagnosticEvent.Kind.RECOVERY_FAILED,failure));
         }
     }
@@ -304,7 +313,7 @@ public final class BrowserActivity extends Activity {
         foreground=true;history.note(DiagnosticEvent.Operation.APP_RESUME);
         try{
             GeckoSession selected=BrowserSessions.active(this);
-            if(active!=selected||view.getSession()!=selected||!selected.isOpen())attach(selected);
+            if(active!=selected||view.getSession()!=selected||!selected.isOpen()||BrowserSessions.state(selected).crashed)attach(selected);
             else{selected.setPriorityHint(GeckoSession.PRIORITY_HIGH);selected.setActive(true);render(selected);watchPaint();}
             GeckoSession child=BrowserSessions.popup();if(child!=null&&child!=active)awaitPopup(child,0);
         }catch(RuntimeException failure){report(DiagnosticEvent.failure(DiagnosticEvent.Kind.SESSION_UNAVAILABLE,failure));}

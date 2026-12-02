@@ -11,7 +11,10 @@ public final class BrowserApplication extends Application {
     private DiagnosticHistory history;
     private AtomicFile marker;
     @Override public void onCreate(){
-        super.onCreate();history=new DiagnosticHistory(this);
+        super.onCreate();
+        // Gecko also creates Android service processes. Only the owner process may touch shared app diagnostics.
+        if(!getPackageName().equals(Application.getProcessName()))return;
+        history=new DiagnosticHistory(this);
         marker=new AtomicFile(new File(getNoBackupFilesDir(),"previous-crash-v2.marker"));
         recoverCrash();history.recoverPending();ProcessExitEvidence.recover(this,history);installCrashMarker();
     }

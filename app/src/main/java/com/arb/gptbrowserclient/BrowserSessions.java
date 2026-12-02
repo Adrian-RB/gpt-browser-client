@@ -75,7 +75,7 @@ final class BrowserSessions {
             if(first)history.note(DiagnosticEvent.Operation.SESSION_CHECKPOINT);
         }catch(RuntimeException invalid){checkpoints.remove(session);}
     }
-    static GeckoSession.SessionState takeCheckpoint(GeckoSession session){return checkpoints.remove(session);}
+    static GeckoSession.SessionState recoveryCheckpoint(GeckoSession session){return checkpoints.get(session);}
     static boolean stopped(GeckoSession session,DiagnosticHistory history,boolean crash){
         if(!known(session)||state(session).crashed)return false;
         state(session).crash();
