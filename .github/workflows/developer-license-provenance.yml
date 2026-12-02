@@ -3,16 +3,13 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
-  actions: read
 jobs:
   evidence:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - name: Compare exact publisher artifacts and collect notice evidence
+      - name: Retrieve exact runtime POM evidence using public sources only
         shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/license-evidence"
@@ -31,53 +28,15 @@ jobs:
                       if n>limit:raise RuntimeError('Size limit')
                       f.write(b)
               return hashlib.file_digest(path.open('rb'),'sha256').hexdigest()
-          def arch(item):
-              abi,tid,published,build=item
-              base='https://firefox-ci-tc.services.mozilla.com/api/queue/v1/task/'+tid+'/artifacts/public/build/'
-              maven='https://maven.mozilla.org/maven2/org/mozilla/geckoview/'
-              a='geckoview-'+abi; b='geckoview-default-omni-'+abi
-              pa=root/(abi+'-maven.aar'); pb=root/(abi+'-build.aar')
-              result={'abi':abi,'task':tid}
-              try:
-                  result['maven_sha256']=fetch(maven+a+'/'+version+'/'+a+'-'+version+'.aar',pa)
-                  assert result['maven_sha256']==published
-                  result['build_sha256']=fetch(base+'maven/org/mozilla/geckoview/'+b+'/'+version+'/'+b+'-'+version+'.aar',pb)
-                  assert result['build_sha256']==build
-                  def contents(path):
-                      with zipfile.ZipFile(path) as z:
-                          return {i.filename:hashlib.sha256(z.read(i)).hexdigest() for i in z.infolist() if not i.is_dir()}
-                  x,y=contents(pa),contents(pb)
-                  result['only_maven']=sorted(x.keys()-y.keys());result['only_build']=sorted(y.keys()-x.keys())
-                  result['different_entries']=sorted(k for k in x.keys()&y.keys() if x[k]!=y[k])
-                  result['identical_entries']=len([k for k in x.keys()&y.keys() if x[k]==y[k]])
-                  result['native_identical']=bool([k for k in x if k.startswith('jni/')]) and all(x.get(k)==y.get(k) for k in x.keys()|y.keys() if k.startswith('jni/'))
-                  result['all_entries_identical']=x==y
-              except Exception as e:result['comparison_error']=str(e)
-              for name in ['licenses.json','buildhub.json']:
-                  try:result[name+'_sha256']=fetch(base+name,out/(abi+'-'+name),4*1024*1024)
-                  except Exception as e:result[name+'_error']=str(e)
-              print('NATIVE_COMPARISON',json.dumps(result),flush=True)
-              return result
-          rows=[('arm64-v8a','XlyOiohcTEGGYUn22Xkt-A','9c75e385ba4e266db6fab48384a205a17d01d90a0a060e24cd5b89a0949a2bab','5aee04a2f8ad531845472e2dd8300bffd4db9ed072f84256eea146d82b1822d3'),('x86_64','IxkwR6CFQVuMP3A5qY8EmA','768a0aced5e205e161a0e7ff7437fb649dfe213848ca060c5244b3e133130627','8b88b4026ccc8ab32b41d23a4d477d61f062da1a0b8d29c0be5f66644771d659')]
-          with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:results=list(pool.map(arch,rows))
-          (out/'comparison.json').write_text(json.dumps(results,indent=2))
-          # Exact verified runtime inventory from prior run, not a candidate or build execution.
-          inventory=root/'inventory.zip'
-          token=os.environ.pop('GH_TOKEN')
-          h=fetch('https://api.github.com/repos/Adrian-RB/gpt-browser-client/actions/artifacts/15558391821/zip',inventory,4*1024*1024,{'Authorization':'Bearer '+token,'Accept':'application/vnd.github+json'})
-          assert h=='fa0c86f5122c55827ae9bb03ea32a6d2ae48725c364d124a4a501e1f26d8f8e3'
-          with zipfile.ZipFile(inventory) as z:
-              lines=z.read('resolution.txt').decode().splitlines()
-              metadata=z.read('verification-metadata.xml')
-          assert hashlib.sha256(metadata).hexdigest()=='fb0bf4bcfaef99b726b44b2e1919b9a642317c76f5dd0d00dc139f48c4f4a36b'
+          # Exact frozen 53 runtime coordinates from successful run 46783436635, job 143127237648.
+          # Reuse native comparison evidence from 46787133691 instead of re-downloading four AARs.
+          coords={tuple(c.split(':')) for c in ["androidx.activity:activity:1.0.0","androidx.annotation:annotation-experimental:1.6.0","androidx.annotation:annotation-jvm:1.11.0","androidx.arch.core:core-common:2.2.0","androidx.arch.core:core-runtime:2.2.0","androidx.collection:collection-jvm:1.7.0","androidx.concurrent:concurrent-futures:1.2.0","androidx.core:core-viewtree:1.0.0","androidx.core:core:1.19.1","androidx.customview:customview:1.0.0","androidx.exifinterface:exifinterface:1.3.6","androidx.fragment:fragment:1.1.0","androidx.interpolator:interpolator:1.0.0","androidx.lifecycle:lifecycle-common-jvm:2.11.0","androidx.lifecycle:lifecycle-livedata-core-ktx:2.11.0","androidx.lifecycle:lifecycle-livedata-core:2.11.0","androidx.lifecycle:lifecycle-livedata:2.11.0","androidx.lifecycle:lifecycle-process:2.11.0","androidx.lifecycle:lifecycle-runtime-android:2.11.0","androidx.lifecycle:lifecycle-runtime:2.11.0","androidx.lifecycle:lifecycle-viewmodel-android:2.11.0","androidx.lifecycle:lifecycle-viewmodel:2.11.0","androidx.loader:loader:1.0.0","androidx.media3:media3-common:1.11.1","androidx.media3:media3-container:1.11.1","androidx.media3:media3-database:1.11.1","androidx.media3:media3-datasource:1.11.1","androidx.media3:media3-decoder:1.11.1","androidx.media3:media3-exoplayer-hls:1.11.1","androidx.media3:media3-exoplayer:1.11.1","androidx.media3:media3-extractor:1.11.1","androidx.profileinstaller:profileinstaller:1.4.0","androidx.savedstate:savedstate:1.0.0","androidx.startup:startup-runtime:1.1.1","androidx.tracing:tracing:1.2.0","androidx.versionedparcelable:versionedparcelable:1.1.1","androidx.viewpager:viewpager:1.0.0","com.google.android.gms:play-services-base:18.7.2","com.google.android.gms:play-services-basement:18.9.0","com.google.android.gms:play-services-fido:21.3.1","com.google.android.gms:play-services-tasks:18.3.2","com.google.guava:failureaccess:1.0.3","com.google.guava:guava:33.7.2-android","com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava","org.jetbrains.kotlin:kotlin-stdlib-jdk7:1.9.0","org.jetbrains.kotlin:kotlin-stdlib:2.4.21","org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0","org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.9.0","org.jetbrains:annotations:23.0.0","org.jspecify:jspecify:1.0.1","org.mozilla.geckoview:geckoview-arm64-v8a:161.0.20261118180411","org.mozilla.geckoview:geckoview-x86_64:161.0.20261118180411","org.yaml:snakeyaml:2.2"]}
+          assert len(coords)==53
+          metadata_path=root/'verification-metadata.xml'
+          h=fetch('https://raw.githubusercontent.com/Adrian-RB/gpt-browser-client/61178e15324d23fcdc27f9640c12cbac70a77af1/gradle/verification-metadata.xml',metadata_path,2*1024*1024)
+          assert h=='fb0bf4bcfaef99b726b44b2e1919b9a642317c76f5dd0d00dc139f48c4f4a36b'
           ns={'v':'https://schema.gradle.org/dependency-verification'}
-          hashes={(c.attrib['group'],c.attrib['name'],c.attrib['version'],a.attrib['name']):a.find('v:sha256',ns).attrib['value'] for c in ET.fromstring(metadata).findall('./v:components/v:component',ns) for a in c.findall('v:artifact',ns)}
-          coords=set(); cfg=''
-          for line in lines:
-              if line.startswith('CONFIGURATION '): cfg=line.split()[1]
-              elif cfg in ('arm64Runtime','x64Runtime') and line.startswith('ARTIFACT '):
-                  _,coordinate,name=line.split()
-                  coords.add(tuple(coordinate.split(':')))
+          hashes={(c.attrib['group'],c.attrib['name'],c.attrib['version'],a.attrib['name']):a.find('v:sha256',ns).attrib['value'] for c in ET.parse(metadata_path).getroot().findall('./v:components/v:component',ns) for a in c.findall('v:artifact',ns)}
           def pom(c):
               g,n,v=c; name=n+'-'+v+'.pom'
               assert all(re.fullmatch(r'[A-Za-z0-9_.+-]+',s) and '..' not in s for s in c)
