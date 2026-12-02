@@ -1,0 +1,79 @@
+name: Developer V3 private build plan (manual only)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      CANDIDATE_SHA: 4cba65aba5b74d27b3e3f755e68f61b8a2e13ed6
+      CANDIDATE_TREE: 6509c06d1abb5c5b020542133f260f8d73f87905
+    steps:
+      - name: Prepare exact reviewed source, committed verification metadata and toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/gbc-v3-evidence"
+          mkdir -p "$evidence"
+          git init --quiet "$RUNNER_TEMP/gbc-v3-source"
+          git -C "$RUNNER_TEMP/gbc-v3-source" remote add origin https://github.com/Adrian-RB/gpt-browser-client.git
+          git -C "$RUNNER_TEMP/gbc-v3-source" -c protocol.file.allow=never fetch --depth=1 origin "$CANDIDATE_SHA"
+          git -C "$RUNNER_TEMP/gbc-v3-source" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/gbc-v3-source" rev-parse HEAD)" = "$CANDIDATE_SHA"
+          test "$(git -C "$RUNNER_TEMP/gbc-v3-source" rev-parse HEAD^{tree})" = "$CANDIDATE_TREE"
+          for binding in app/build.gradle:a1b92cb4b3bb92035aae9cc6c95799aff502fca8 build.gradle:5a574e008903674d9ff506a2cc685f3b5a5e08a7 settings.gradle:d9786e448e7fe74d985436ce188b0a241c418a43 gradle.properties:3c5e11311bd5f328c2ef0eef1cf06eda2eaf7eae; do
+            test "$(git -C "$RUNNER_TEMP/gbc-v3-source" rev-parse "HEAD:${binding%%:*}")" = "${binding#*:}"
+          done
+          test -z "$(git -C "$RUNNER_TEMP/gbc-v3-source" status --porcelain)"
+          cp "$RUNNER_TEMP/gbc-v3-source/gradle/verification-metadata.xml" "$evidence/verification-metadata.xml"
+          echo "fb0bf4bcfaef99b726b44b2e1919b9a642317c76f5dd0d00dc139f48c4f4a36b  $evidence/verification-metadata.xml" | sha256sum --check
+          echo "Committed 440-artifact inventory matches verified evidence from run 46783436635"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 2 --max-time 180 \
+            https://services.gradle.org/distributions/gradle-9.6.0-bin.zip -o "$RUNNER_TEMP/gradle.zip"
+          echo "bbaeb2fef8710818cf0e261201dab964c572f92b942812df0c3620d62a529a01  $RUNNER_TEMP/gradle.zip" | sha256sum --check
+          unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
+          test "$ImageVersion" = 20261122.23.1
+          test -f "$ANDROID_HOME/platforms/android-37.2/android.jar"
+          test -d "$ANDROID_HOME/build-tools/36.0.0"
+          "$JAVA_HOME_17_X64/bin/java" -version 2>&1 | tee "$evidence/java.txt"
+          cat "$ANDROID_HOME/platforms/android-37.2/source.properties" > "$evidence/sdk.txt"
+          {
+            echo "Image=$ImageVersion"
+            echo "OS=$(. /etc/os-release; echo "$PRETTY_NAME")"
+            echo "Architecture=$RUNNER_ARCH"
+            echo "AndroidJar=$(sha256sum "$ANDROID_HOME/platforms/android-37.2/android.jar" | cut -d' ' -f1)"
+            echo "BuildTools=$(sha256sum "$ANDROID_HOME/build-tools/36.0.0/source.properties" | cut -d' ' -f1)"
+          } | tee "$evidence/environment.txt"
+          grep -Fx 'openjdk version "17.0.21.1" 2026-11-17' "$evidence/java.txt"
+          grep -Fx 'OpenJDK Runtime Environment Temurin-17.0.21.1+2 (build 17.0.21.1+2)' "$evidence/java.txt"
+          echo "4750a664710f2f8d083e4bc2a2d34d3f76208b77d03a3d5df326bcf0dbfff484  $evidence/environment.txt" | sha256sum --check
+          printf 'Candidate=%s\nTree=%s\nWorkflow=%s\nImage=%s\n' "$CANDIDATE_SHA" "$CANDIDATE_TREE" "$GITHUB_SHA" "$ImageVersion" > "$evidence/identity.txt"
+      - name: Obtain actual ordered V3 packaging task graph only
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/gbc-v3-source"
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export GRADLE_USER_HOME="$RUNNER_TEMP/gbc-v3-gradle-home"
+          evidence="$RUNNER_TEMP/gbc-v3-evidence"
+          tasks=(:app:assembleArm64Debug :app:assembleX64Debug)
+          printf '%s\n' "--no-daemon --console=plain --dependency-verification strict -PsourceRevision=$CANDIDATE_SHA" > "$evidence/flags.txt"
+          printf '%s\n' "${tasks[@]}" >> "$evidence/flags.txt"
+          "$RUNNER_TEMP/gradle-9.6.0/bin/gradle" --no-daemon --console=plain --dependency-verification strict \
+            -PsourceRevision="$CANDIDATE_SHA" --dry-run "${tasks[@]}" 2>&1 | tee "$evidence/task-plan.log"
+          sed -nE 's/^(:[^ ]+) SKIPPED$/\1/p' "$evidence/task-plan.log" > "$evidence/ordered-tasks.txt"
+          test -s "$evidence/ordered-tasks.txt"
+          cat "$evidence/ordered-tasks.txt"
+          sha256sum "$evidence/ordered-tasks.txt" "$evidence/flags.txt" "$evidence/environment.txt"
+          test -z "$(find . -type f -name '*.apk' -print -quit)"
+          echo 'Plan only: no compilation, APK, emulator or signing.'
+      - name: Preserve V3 plan evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: v3-private-build-plan
+          path: ${{ runner.temp }}/gbc-v3-evidence/
+          if-no-files-found: error
+          retention-days: 14
