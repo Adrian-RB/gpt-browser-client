@@ -72,14 +72,14 @@ final class BrowserSessions {
             }
             boolean first=!checkpoints.containsKey(session);
             checkpoints.put(session,snapshot);
-            if(first)history.note(DiagnosticEvent.Operation.SESSION_CHECKPOINT);
+            if(first)history.note(DiagnosticEvent.Operation.SESSION_CHECKPOINT,state(session).diagnosticId);
         }catch(RuntimeException invalid){checkpoints.remove(session);}
     }
     static GeckoSession.SessionState recoveryCheckpoint(GeckoSession session){return checkpoints.get(session);}
     static boolean stopped(GeckoSession session,DiagnosticHistory history,boolean crash){
         if(!known(session)||state(session).crashed)return false;
         if(crash)state(session).crash();else state(session).kill();
-        history.note(crash?DiagnosticEvent.Operation.CONTENT_CRASHED:DiagnosticEvent.Operation.CONTENT_KILLED);
+        history.note(crash?DiagnosticEvent.Operation.CONTENT_CRASHED:DiagnosticEvent.Operation.CONTENT_KILLED,state(session).diagnosticId);
         return true;
     }
     static GeckoSession replace(Context context,GeckoSession old){return replace(context,old,false);}

@@ -8,9 +8,14 @@ import java.util.*;
 final class DiagnosticHistory {
     private final DiagnosticStore store;
     private final PendingOperations pending;
+    private final Context context;
     private final ArrayDeque<DiagnosticEvent.Operation> trail=new ArrayDeque<>();
+    private final ArrayDeque<DiagnosticContext.Mark> marks=new ArrayDeque<>();
+    private DiagnosticContext.Memory background;
+    private int trimLevel=-1;private java.time.Instant trimTime;
     private DiagnosticReport fallback;
     DiagnosticHistory(Context context){
+        this.context=context.getApplicationContext();
         store=new DiagnosticStore(new File(context.getNoBackupFilesDir(),"diagnostics"));
         pending=new PendingOperations(new File(context.getNoBackupFilesDir(),"pending-operations"));
     }
@@ -40,14 +45,34 @@ final class DiagnosticHistory {
             }catch(Exception failure){record(DiagnosticEvent.failure(DiagnosticEvent.Kind.HISTORY_FAILED,failure));}
         }
     }
-    synchronized void note(DiagnosticEvent.Operation operation){
-        if(trail.size()==20)trail.removeFirst();trail.addLast(operation);
+    synchronized void note(DiagnosticEvent.Operation operation){note(operation,null);}
+    synchronized void note(DiagnosticEvent.Operation operation,UUID session){
+        if(trail.size()==20){trail.removeFirst();marks.removeFirst();}
+        trail.addLast(operation);marks.addLast(new DiagnosticContext.Mark(java.time.Instant.ofEpochMilli(System.currentTimeMillis()),session));
+    }
+    synchronized void noteTrim(int level){
+        if(level<0)return;
+        trimLevel=level;trimTime=java.time.Instant.ofEpochMilli(System.currentTimeMillis());note(DiagnosticEvent.Operation.MEMORY_TRIM);
+    }
+    void observeBackground(){
+        DiagnosticContext.Memory observed=DiagnosticContext.Memory.observe(context,false);
+        synchronized(this){background=observed;}
+    }
+    private static boolean sampleMemory(DiagnosticEvent.Kind kind){
+        return kind==DiagnosticEvent.Kind.CONTENT_KILL||kind==DiagnosticEvent.Kind.CONTENT_CRASH||
+            kind==DiagnosticEvent.Kind.SESSION_UNAVAILABLE||kind==DiagnosticEvent.Kind.PAINT_TIMEOUT||kind==DiagnosticEvent.Kind.RECOVERY_FAILED;
     }
     static DiagnosticReport build(DiagnosticEvent event,List<DiagnosticEvent.Operation> trail){
         return new DiagnosticReport(event,BuildConfig.VERSION_NAME,BuildConfig.SOURCE_REVISION,BuildConfig.GECKO_VERSION,
             BuildConfig.FLAVOR+"-"+BuildConfig.BUILD_TYPE,android.os.Build.VERSION.SDK_INT,trail);
     }
-    synchronized DiagnosticReport capture(DiagnosticEvent event){return build(event,new ArrayList<>(trail));}
+    synchronized DiagnosticReport capture(DiagnosticEvent event){return capture(event,null);}
+    synchronized DiagnosticReport capture(DiagnosticEvent event,DiagnosticContext.Exit exit){
+        DiagnosticContext.Memory current=sampleMemory(event.kind)?DiagnosticContext.Memory.observe(context,true):null;
+        DiagnosticContext details=new DiagnosticContext(new ArrayList<>(marks),background,current,trimLevel,trimTime,exit);
+        return new DiagnosticReport(event,BuildConfig.VERSION_NAME,BuildConfig.SOURCE_REVISION,BuildConfig.GECKO_VERSION,
+            BuildConfig.FLAVOR+"-"+BuildConfig.BUILD_TYPE,android.os.Build.VERSION.SDK_INT,new ArrayList<>(trail),details);
+    }
     synchronized boolean record(DiagnosticEvent.Kind kind){return record(new DiagnosticEvent(kind));}
     synchronized boolean record(DiagnosticEvent event){return record(capture(event));}
     synchronized boolean record(DiagnosticReport report){

@@ -5,36 +5,40 @@ import java.util.List;
 
 /** Keep the same top-level navigation boundary and observed state during Activity replacement. */
 final class DetachedBrowser {
+    private static boolean current(GeckoSession s,BrowserState state){return BrowserSessions.known(s)&&BrowserSessions.state(s)==state&&!state.crashed;}
     static void bind(GeckoSession session,BrowserState state,DiagnosticHistory history,Runnable close){
         session.setPromptDelegate(null);
         session.setNavigationDelegate(new GeckoSession.NavigationDelegate(){
             @Override public GeckoResult<AllowOrDeny> onLoadRequest(GeckoSession s,LoadRequest request){
+                if(!current(s,state))return GeckoResult.deny();
                 if(BrowserPolicy.allowedWhileDetached(request.uri))return GeckoResult.fromValue(AllowOrDeny.ALLOW);
                 history.record(DiagnosticEvent.Kind.DETACHED_NAVIGATION);return GeckoResult.deny();
             }
             @Override public void onLocationChange(GeckoSession s,String url,List<GeckoSession.PermissionDelegate.ContentPermission> permissions,Boolean gesture){
-                if(!state.crashed)state.location(url);
+                if(current(s,state)){state.location(url);history.note(DiagnosticEvent.Operation.LOCATION_COMMITTED,state.diagnosticId);}
             }
-            @Override public void onCanGoBack(GeckoSession s,boolean can){state.back=can;}
-            @Override public void onCanGoForward(GeckoSession s,boolean can){state.forward=can;}
+            @Override public void onCanGoBack(GeckoSession s,boolean can){if(current(s,state))state.back=can;}
+            @Override public void onCanGoForward(GeckoSession s,boolean can){if(current(s,state))state.forward=can;}
             @Override public GeckoResult<GeckoSession> onNewSession(GeckoSession s,String uri){
                 history.record(DiagnosticEvent.Kind.PROMPT_FAILED);return GeckoResult.fromValue(null);
             }
             @Override public GeckoResult<String> onLoadError(GeckoSession s,String uri,WebRequestError error){
+                if(!current(s,state))return null;
                 state.stop(false);
                 history.record(DiagnosticEvent.engineFailure(DiagnosticEvent.Kind.PAGE_FAILED,error.code,error.category,error));
                 return null;
             }
         });
         session.setProgressDelegate(new GeckoSession.ProgressDelegate(){
-            @Override public void onPageStart(GeckoSession s,String url){history.note(DiagnosticEvent.Operation.PAGE_STARTED);state.start();}
-            @Override public void onProgressChange(GeckoSession s,int value){state.progress=Math.max(0,Math.min(100,value));}
+            @Override public void onPageStart(GeckoSession s,String url){if(current(s,state)){history.note(DiagnosticEvent.Operation.PAGE_STARTED,state.diagnosticId);state.start();}}
+            @Override public void onProgressChange(GeckoSession s,int value){if(current(s,state))state.progress=Math.max(0,Math.min(100,value));}
             @Override public void onPageStop(GeckoSession s,boolean success){
+                if(!current(s,state))return;
                 boolean alreadyFailed=state.failed;state.stop(success);state.recovering=false;
-                history.note(success?DiagnosticEvent.Operation.PAGE_SUCCEEDED:DiagnosticEvent.Operation.PAGE_FAILED);
+                history.note(success?DiagnosticEvent.Operation.PAGE_SUCCEEDED:DiagnosticEvent.Operation.PAGE_FAILED,state.diagnosticId);
                 if(!success&&!alreadyFailed)history.record(DiagnosticEvent.Kind.PAGE_FAILED);
             }
-            @Override public void onSecurityChange(GeckoSession s,SecurityInformation info){state.security=info.isSecure?1:2;}
+            @Override public void onSecurityChange(GeckoSession s,SecurityInformation info){if(current(s,state))state.security=info.isSecure?1:2;}
             @Override public void onSessionStateChange(GeckoSession s,GeckoSession.SessionState snapshot){BrowserSessions.checkpoint(s,snapshot,history);}
         });
         session.setPermissionDelegate(new GeckoSession.PermissionDelegate(){
@@ -53,12 +57,12 @@ final class DetachedBrowser {
                 try{if(response.body!=null)response.body.close();history.record(DiagnosticEvent.Kind.FILE_INTERRUPTED);}
                 catch(java.io.IOException failure){history.record(DiagnosticEvent.failure(DiagnosticEvent.Kind.FILE_INTERRUPTED,failure));}
             }
-            @Override public void onCloseRequest(GeckoSession s){close.run();}
+            @Override public void onCloseRequest(GeckoSession s){if(current(s,state))close.run();}
             @Override public void onCrash(GeckoSession s){if(BrowserSessions.stopped(s,history,true))history.record(DiagnosticEvent.Kind.CONTENT_CRASH);}
             @Override public void onKill(GeckoSession s){if(BrowserSessions.stopped(s,history,false))history.record(DiagnosticEvent.Kind.CONTENT_KILL);}
-            @Override public void onFirstComposite(GeckoSession s){if(state.firstComposite())history.note(DiagnosticEvent.Operation.FIRST_COMPOSITE);}
-            @Override public void onFirstContentfulPaint(GeckoSession s){state.firstPaint();history.note(DiagnosticEvent.Operation.FIRST_PAINT);}
-            @Override public void onPaintStatusReset(GeckoSession s){state.paintReset();history.note(DiagnosticEvent.Operation.PAINT_RESET);}
+            @Override public void onFirstComposite(GeckoSession s){if(current(s,state)&&state.firstComposite())history.note(DiagnosticEvent.Operation.FIRST_COMPOSITE,state.diagnosticId);}
+            @Override public void onFirstContentfulPaint(GeckoSession s){if(current(s,state)){state.firstPaint();history.note(DiagnosticEvent.Operation.FIRST_PAINT,state.diagnosticId);}}
+            @Override public void onPaintStatusReset(GeckoSession s){if(current(s,state)){state.paintReset();history.note(DiagnosticEvent.Operation.PAINT_RESET,state.diagnosticId);}}
         });
     }
 }

@@ -37,6 +37,6 @@
             android:layout_width="match_parent" android:layout_height="match_parent" />
         <TextView android:id="@+id/recovery_panel" android:layout_width="match_parent" android:layout_height="match_parent"
             android:gravity="center" android:padding="24dp" android:background="?android:attr/colorBackground"
-            android:text="@string/recovery_panel" android:accessibilityLiveRegion="polite" android:visibility="gone" />
+            android:text="@string/recovery_panel" android:accessibilityLiveRegion="polite" android:clickable="true" android:visibility="gone" />
     </FrameLayout>
 </LinearLayout>

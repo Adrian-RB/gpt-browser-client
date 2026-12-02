@@ -41,6 +41,28 @@ public class DiagnosticReportTest {
         assertNotEquals(DiagnosticEvent.Kind.CONTENT_CRASH.code,DiagnosticEvent.Kind.CONTENT_KILL.code);
         assertEquals("Information",DiagnosticEvent.Kind.PERMISSION_POLICY.severity);
     }
+    @Test public void contextRoundTripRetainsTypedMemoryTraceAndNonMainExit()throws Exception{
+        Instant time=Instant.ofEpochMilli(1796190000000L);UUID session=UUID.randomUUID();
+        DiagnosticContext.Memory memory=new DiagnosticContext.Memory(time,1024,2048,512,128,512,256,1,100);
+        DiagnosticContext.Exit exit=new DiagnosticContext.Exit(time,false,3,9,400,999,1999);
+        DiagnosticContext context=new DiagnosticContext(Collections.singletonList(new DiagnosticContext.Mark(time,session)),memory,memory,20,time,exit);
+        DiagnosticReport r=new DiagnosticReport(new DiagnosticEvent(DiagnosticEvent.Kind.CONTENT_KILL),"0.0.1-dev","Unavailable","161.0","arm64-debug",36,Collections.singletonList(DiagnosticEvent.Operation.CONTENT_KILLED),context);
+        DiagnosticReport decoded=DiagnosticReport.decode(r.encode());
+        assertArrayEquals(r.encode(),decoded.encode());assertEquals(r.text(),decoded.text());
+        assertTrue(decoded.text().contains("GBC-text-v3"));assertTrue(decoded.text().contains(session.toString()));
+        assertTrue(decoded.text().contains("main PSS KiB=256"));assertTrue(decoded.text().contains("role=non-main package process"));
+        assertTrue(decoded.text().contains("exact callback correlation unavailable"));assertEquals(1,decoded.structured().get("schemaVersion"));
+    }
+    @Test public void groupingKeepsEveryOccurrenceAndSeparatesBuilds(){
+        DiagnosticEvent.Kind kind=DiagnosticEvent.Kind.CONTENT_KILL;
+        String sha="1111111111111111111111111111111111111111",other="2222222222222222222222222222222222222222";
+        DiagnosticReport first=new DiagnosticReport(new DiagnosticEvent(kind),"0.0.1-dev",sha,"161.0","arm64-debug",36,Collections.emptyList());
+        DiagnosticReport repeat=new DiagnosticReport(new DiagnosticEvent(kind),"0.0.1-dev",sha,"161.0","arm64-debug",36,Collections.emptyList());
+        DiagnosticReport newBuild=new DiagnosticReport(new DiagnosticEvent(kind),"0.0.1-dev",other,"161.0","arm64-debug",36,Collections.emptyList());
+        List<List<DiagnosticReport>> groups=DiagnosticGroups.group(Arrays.asList(first,newBuild,repeat));
+        assertEquals(2,groups.size());assertEquals(Arrays.asList(first,repeat),groups.get(0));assertEquals(Collections.singletonList(newBuild),groups.get(1));
+        assertNotEquals(first.event.id,repeat.event.id);
+    }
     @Test public void invalidPersistedRecordsAreRejected()throws Exception{
         DiagnosticReport r=new DiagnosticReport(new DiagnosticEvent(DiagnosticEvent.Kind.COPY_FAILED),"0.0.1-dev","Unavailable","161.0","arm64-debug",36,Collections.emptyList());
         byte[] bytes=r.encode();byte[] corrupt=Arrays.copyOf(bytes,bytes.length+1);

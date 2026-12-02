@@ -44,20 +44,32 @@ final class DiagnosticScreen {
         DiagnosticStore.Snapshot snapshot=history.snapshot();
         List<DiagnosticReport> reports=new ArrayList<>();
         String[] keys={"","Critical","Error","Warning","Information","Browser","Files and permissions","Diagnostics"};
-        Map<String,Integer> counts=new HashMap<>();
         for(DiagnosticReport report:snapshot.reports){
-            counts.merge(report.event.kind.code,1,Integer::sum);
             if(filter==0||keys[filter].equals(filter<=4?report.event.severity():report.event.component()))reports.add(report);
         }
         if(reports.isEmpty()){
             preview(activity.getString(snapshot.complete?R.string.no_reports:R.string.history_unavailable)+"\n"+buildInfo());return;
         }
+        List<List<DiagnosticReport>> groups=DiagnosticGroups.group(reports);
+        String[] labels=new String[groups.size()];
+        for(int i=0;i<groups.size();i++){
+            List<DiagnosticReport> group=groups.get(i);DiagnosticReport latest=group.get(0);
+            String revision=latest.revision.length()==40?latest.revision.substring(0,12):latest.revision;
+            labels[i]=activity.getString(R.string.report_group_label,latest.event.kind.code,latest.event.kind.title,group.size(),revision,latest.variant,latest.event.time.toString());
+        }
+        dialog=new AlertDialog.Builder(activity).setTitle(snapshot.complete?R.string.diagnostic_groups:R.string.select_reports_partial)
+            .setItems(labels,(d,w)->chooseOccurrences(groups.get(w),filter,snapshot.complete))
+            .setNeutralButton(R.string.all_occurrences,(d,w)->chooseOccurrences(reports,filter,snapshot.complete))
+            .setNegativeButton(R.string.cancel,null).show();
+    }
+    private void chooseOccurrences(List<DiagnosticReport> reports,int filter,boolean complete){
+        Map<String,Integer> counts=new HashMap<>();for(DiagnosticReport report:reports)counts.merge(report.event.kind.code,1,Integer::sum);
         String[] labels=new String[reports.size()];boolean[] selected=new boolean[reports.size()];
         for(int i=0;i<reports.size();i++){
             DiagnosticReport report=reports.get(i);
             labels[i]=activity.getString(R.string.report_label,report.event.time.toString(),report.event.kind.code,report.event.kind.title,counts.get(report.event.kind.code));
         }
-        dialog=new AlertDialog.Builder(activity).setTitle(snapshot.complete?R.string.select_reports:R.string.select_reports_partial)
+        dialog=new AlertDialog.Builder(activity).setTitle(complete?R.string.select_reports:R.string.select_reports_partial)
             .setMultiChoiceItems(labels,selected,(d,w,c)->selected[w]=c)
             .setPositiveButton(R.string.preview_selected,(d,w)->{
                 List<String> chosen=new ArrayList<>();

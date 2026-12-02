@@ -42,6 +42,12 @@ public class BrowserStateTest {
         s.kill();s.start();s.stop(true);s.firstPaint();s.paintReset();s.location(BrowserPolicy.HOME);
         assertTrue(s.crashed);assertFalse(s.loading);assertFalse(s.painted);assertFalse(s.firstComposite());assertNull(s.claimAutomaticRecovery(1));
     }
+    @Test public void recoveryFailureAndPaintTimeoutReenableManualRecovery(){
+        BrowserState s=new BrowserState();s.recovering=true;s.start();s.paintTimeout();
+        assertFalse(s.recovering);assertTrue(s.needsRecovery(true));
+        s=new BrowserState();s.recovering=true;s.start();s.stop(false);
+        assertFalse(s.recovering);assertTrue(s.failed);
+    }
     @Test public void navigationClearsStaleSecurity(){
         BrowserState state=new BrowserState();state.security=1;state.start();
         assertEquals(0,state.security);assertTrue(state.loading);state.stop(false);assertTrue(state.failed);assertFalse(state.loading);

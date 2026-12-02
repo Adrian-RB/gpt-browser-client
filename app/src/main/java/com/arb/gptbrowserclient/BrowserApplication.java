@@ -19,6 +19,7 @@ public final class BrowserApplication extends Application {
         recoverCrash();history.recoverPending();ProcessExitEvidence.recover(this,history);installCrashMarker();
     }
     DiagnosticHistory diagnostics(){return history;}
+    @Override public void onTrimMemory(int level){super.onTrimMemory(level);if(history!=null)history.noteTrim(level);}
     private void recoverCrash(){
         try{
             if(!marker.getBaseFile().exists()&&!new File(marker.getBaseFile().getPath()+".bak").exists())return;
