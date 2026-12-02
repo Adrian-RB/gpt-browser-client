@@ -15,7 +15,7 @@ final class DetachedBrowser {
                 history.record(DiagnosticEvent.Kind.DETACHED_NAVIGATION);return GeckoResult.deny();
             }
             @Override public void onLocationChange(GeckoSession s,String url,List<GeckoSession.PermissionDelegate.ContentPermission> permissions,Boolean gesture){
-                if(current(s,state)){state.location(url);history.note(DiagnosticEvent.Operation.LOCATION_COMMITTED,state.diagnosticId);}
+                if(current(s,state)){state.location(url);BrowserSessions.observeRoute(s,url);history.note(DiagnosticEvent.Operation.LOCATION_COMMITTED,state.diagnosticId);}
             }
             @Override public void onCanGoBack(GeckoSession s,boolean can){if(current(s,state))state.back=can;}
             @Override public void onCanGoForward(GeckoSession s,boolean can){if(current(s,state))state.forward=can;}
@@ -30,12 +30,13 @@ final class DetachedBrowser {
             }
         });
         session.setProgressDelegate(new GeckoSession.ProgressDelegate(){
-            @Override public void onPageStart(GeckoSession s,String url){if(current(s,state)){history.note(DiagnosticEvent.Operation.PAGE_STARTED,state.diagnosticId);state.start();}}
+            @Override public void onPageStart(GeckoSession s,String url){if(current(s,state)){history.note(DiagnosticEvent.Operation.PAGE_STARTED,state.diagnosticId);state.start();BrowserSessions.observeRoute(s,url);}}
             @Override public void onProgressChange(GeckoSession s,int value){if(current(s,state))state.progress=Math.max(0,Math.min(100,value));}
             @Override public void onPageStop(GeckoSession s,boolean success){
                 if(!current(s,state))return;
                 boolean alreadyFailed=state.failed;state.stop(success);state.recovering=false;
                 history.note(success?DiagnosticEvent.Operation.PAGE_SUCCEEDED:DiagnosticEvent.Operation.PAGE_FAILED,state.diagnosticId);
+                if(success)BrowserSessions.observeRoute(s,null);
                 if(!success&&!alreadyFailed)history.record(DiagnosticEvent.Kind.PAGE_FAILED);
             }
             @Override public void onSecurityChange(GeckoSession s,SecurityInformation info){if(current(s,state))state.security=info.isSecure?1:2;}
@@ -61,7 +62,7 @@ final class DetachedBrowser {
             @Override public void onCrash(GeckoSession s){if(BrowserSessions.stopped(s,history,true))history.record(DiagnosticEvent.Kind.CONTENT_CRASH);}
             @Override public void onKill(GeckoSession s){if(BrowserSessions.stopped(s,history,false))history.record(DiagnosticEvent.Kind.CONTENT_KILL);}
             @Override public void onFirstComposite(GeckoSession s){if(current(s,state)&&state.firstComposite())history.note(DiagnosticEvent.Operation.FIRST_COMPOSITE,state.diagnosticId);}
-            @Override public void onFirstContentfulPaint(GeckoSession s){if(current(s,state)){state.firstPaint();history.note(DiagnosticEvent.Operation.FIRST_PAINT,state.diagnosticId);}}
+            @Override public void onFirstContentfulPaint(GeckoSession s){if(current(s,state)){state.firstPaint();BrowserSessions.observeRoute(s,null);history.note(DiagnosticEvent.Operation.FIRST_PAINT,state.diagnosticId);}}
             @Override public void onPaintStatusReset(GeckoSession s){if(current(s,state)){state.paintReset();history.note(DiagnosticEvent.Operation.PAINT_RESET,state.diagnosticId);}}
         });
     }

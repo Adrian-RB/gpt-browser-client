@@ -36,11 +36,14 @@ final class BrowserPolicy {
         if("about:blank".equals(value))return !current;
         return !host(value).isEmpty()&&decide(value)==Decision.ALLOW;
     }
-    // Only known ordinary GET destinations; no query, fragment, auth, project or other route replay.
-    // This value stays in process memory and is never sent to diagnostics or saved to disk.
+    // Only known ordinary GET destinations; no query, fragment, auth or other route replay.
+    // A validated route is sensitive working state, never a diagnostic field.
+    private static final String CHAT_ID="[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
+    private static final String PROJECT_ID="g-p-[0-9a-fA-F]{32}(?:-[a-zA-Z0-9-]{1,100})?";
     static String automaticRecoveryTarget(String value) {
         if(HOME.equals(value))return HOME;
-        if(value!=null&&value.matches("https://chatgpt\\.com/c/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"))return value;
+        if(value!=null&&value.length()<=240&&(value.matches("https://chatgpt\\.com/c/"+CHAT_ID)
+            ||value.matches("https://chatgpt\\.com/g/"+PROJECT_ID+"/(?:project|c/"+CHAT_ID+")")))return value;
         return null;
     }
     // Diagnostics never receive the URL, hostname, query, or page contents.

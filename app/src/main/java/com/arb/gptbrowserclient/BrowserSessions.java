@@ -11,6 +11,7 @@ final class BrowserSessions {
     private static GeckoRuntime runtime;
     private static GeckoSession primary,popup;
     private static boolean needsInitialLoad;
+    private static RecoveryRouteStore routeStore;
     private static WeakReference<BrowserActivity> owner=new WeakReference<>(null);
     private static final IdentityHashMap<GeckoSession,BrowserState> states=new IdentityHashMap<>();
     private static final IdentityHashMap<GeckoSession,GeckoSession.SessionState> checkpoints=new IdentityHashMap<>();
@@ -52,12 +53,49 @@ final class BrowserSessions {
         if(session!=primary||!needsInitialLoad)return false;
         needsInitialLoad=false;return true;
     }
+    static void initialLoad(Context context,GeckoSession session,DiagnosticHistory history){
+        if(session!=primary||routeStore!=null)throw new IllegalStateException("Unexpected initial recovery");
+        BrowserState state=state(session);state.initialPending=true;state.recovering=true;
+        routeStore=new RecoveryRouteStore(context.getApplicationContext(),history,()->{
+            BrowserActivity activity=owner.get();
+            if(activity!=null)activity.routeCheckpointUnavailable();
+            else history.record(DiagnosticEvent.Kind.DURABLE_ROUTE_UNAVAILABLE);
+        });
+        routeStore.initial(result->{
+            if(session!=primary||!session.isOpen()||state.crashed||state.stalled||!state.initialPending)return;
+            state.initialPending=false;state.automaticRecovery=result.target!=null;
+            BrowserActivity activity=owner.get();
+            if(result.unavailable){
+                if(activity!=null)activity.routeCheckpointUnavailable();
+                else history.record(DiagnosticEvent.Kind.DURABLE_ROUTE_UNAVAILABLE);
+            }
+            history.note(result.target==null?DiagnosticEvent.Operation.RECOVERY_HOME:DiagnosticEvent.Operation.DURABLE_ROUTE_CLAIMED,state.diagnosticId);
+            try{session.loadUri(result.target==null?BrowserPolicy.HOME:result.target);}
+            catch(RuntimeException failure){state.crash();if(activity!=null)activity.initialRouteFailed(session,failure);
+                else history.record(DiagnosticEvent.failure(DiagnosticEvent.Kind.RECOVERY_FAILED,failure));}
+        });
+    }
+    static void observeRoute(GeckoSession session,String location){
+        if(session!=primary||routeStore==null)return;
+        BrowserState state=state(session);
+        if(state.crashed||state.initialPending)return;
+        if(location!=null&&!"about:blank".equals(location)){
+            String candidate=BrowserPolicy.automaticRecoveryTarget(location);
+            if(candidate==null||BrowserPolicy.HOME.equals(candidate)){routeStore.offer(null,state.diagnosticId);return;}
+        }
+        String settled=state.settledRoute();
+        if(settled!=null)routeStore.offer(settled,state.diagnosticId);
+    }
+    static void clearRoute(GeckoSession session){
+        if(session==primary&&routeStore!=null)routeStore.offer(null,state(session).diagnosticId);
+    }
     static GeckoSession active(Context context){
         return popup!=null&&(popup.isOpen()||state(popup).crashed)?popup:primary(context);
     }
     static GeckoSession popup(){return popup;}
     static GeckoSession newPopup(){
         if(popup!=null)return null;
+        if(primary!=null)clearRoute(primary); // Authentication/account flows may use a temporary window.
         popup=new GeckoSession();state(popup);return popup;
     }
     static boolean isPopup(GeckoSession session){return popup!=null&&popup==session;}
