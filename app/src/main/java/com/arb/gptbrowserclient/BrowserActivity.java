@@ -16,6 +16,7 @@ import java.util.List;
 
 public final class BrowserActivity extends Activity {
     private GeckoView view;private GeckoSession active;
+    private android.widget.EditText address;private Button go;
     private TextView hostname,status,errorMessage;private View errorNotice,recoveryPanel;private ProgressBar progress;
     private Button back,forward,stop,popup,reload;private DiagnosticHistory history;private BrowserFiles files;
     private DiagnosticScreen diagnosticScreen;private BrowserPrompts browserPrompts;
@@ -37,6 +38,22 @@ public final class BrowserActivity extends Activity {
         }
         view=findViewById(R.id.gecko);view.setSaveEnabled(false);view.setSaveFromParentEnabled(false);
         hostname=findViewById(R.id.hostname);status=findViewById(R.id.status);
+        address=findViewById(R.id.address);go=findViewById(R.id.go_address);
+        findViewById(R.id.address_bar).setVisibility(BuildConfig.DEBUG?View.VISIBLE:View.GONE);
+        TextView build=findViewById(R.id.build_identity);
+        build.setVisibility(BuildConfig.DEBUG?View.VISIBLE:View.GONE);
+        String revision=BuildConfig.SOURCE_REVISION;
+        build.setText(getString(R.string.test_build,revision.substring(0,Math.min(12,revision.length()))));
+        address.setSaveEnabled(false);address.setSaveFromParentEnabled(false);
+        address.setOnFocusChangeListener((v,focused)->{
+            if(focused){address.setError(null);}
+            else if(active!=null&&live())updateAddress(BrowserSessions.state(active));
+        });
+        address.setOnEditorActionListener((v,action,event)->{
+            if(action==android.view.inputmethod.EditorInfo.IME_ACTION_GO){navigateAddress();return true;}
+            return false;
+        });
+        go.setOnClickListener(v->navigateAddress());
         progress=findViewById(R.id.progress);back=findViewById(R.id.back);forward=findViewById(R.id.forward);
         stop=findViewById(R.id.stop);popup=findViewById(R.id.close_popup);reload=findViewById(R.id.reload);
         errorNotice=findViewById(R.id.error_notice);errorMessage=findViewById(R.id.error_message);recoveryPanel=findViewById(R.id.recovery_panel);
@@ -67,6 +84,36 @@ public final class BrowserActivity extends Activity {
     private boolean live(){return !detached&&!isDestroyed()&&BrowserSessions.owns(this);}
     private boolean live(GeckoSession session){return live()&&BrowserSessions.known(session)&&!BrowserSessions.state(session).crashed;}
     private void note(DiagnosticEvent.Operation operation,GeckoSession session){history.note(operation,BrowserSessions.known(session)?BrowserSessions.state(session).diagnosticId:null);}
+    private void updateAddress(BrowserState b){
+        if(!BuildConfig.DEBUG||address.hasFocus())return;
+        if(!b.address.contentEquals(address.getText()))address.setText(b.address);
+    }
+    private void navigateAddress(){
+        if(!BuildConfig.DEBUG||!live()||recoveryInProgress||recoveryDialog!=null||files.busy()||browserPrompts.busy())return;
+        String target=BrowserPolicy.addressInput(address.getText().toString());
+        if(target==null){address.requestFocus();address.setError(getString(R.string.invalid_address));return;}
+        GeckoSession selected=active;
+        if(selected==null)return;
+        BrowserState b=BrowserSessions.state(selected);
+        if(b.recovering&&!b.needsRecovery(selected.isOpen()))return;
+        try{
+            // Explicit new GET only; never restore opaque history or replay a request here.
+            BrowserSessions.clearRoute(selected);
+            if(b.needsRecovery(selected.isOpen())){
+                cancelPaintWatch();releaseView();reportedLoadErrors.remove(selected);
+                selected=BrowserSessions.replace(this,selected);
+                attach(selected);
+            }
+            BrowserSessions.state(selected).address=target;
+            address.setError(null);
+            android.view.inputmethod.InputMethodManager keyboard=getSystemService(android.view.inputmethod.InputMethodManager.class);
+            if(keyboard!=null)keyboard.hideSoftInputFromWindow(address.getWindowToken(),0);
+            address.clearFocus();view.requestFocus();
+            updateAddress(BrowserSessions.state(selected));
+            note(DiagnosticEvent.Operation.ADDRESS_NAVIGATION,selected);
+            selected.loadUri(target);
+        }catch(RuntimeException failure){report(DiagnosticEvent.failure(DiagnosticEvent.Kind.PAGE_FAILED,failure));}
+    }
     private void navigate(Runnable action){
         if(active==null||BrowserSessions.state(active).recovering||BrowserSessions.state(active).needsRecovery(active.isOpen()))return;
         try{action.run();}catch(RuntimeException failure){report(DiagnosticEvent.failure(DiagnosticEvent.Kind.PAGE_FAILED,failure));}
@@ -127,11 +174,13 @@ public final class BrowserActivity extends Activity {
         if(s!=active||!live())return;
         BrowserState b=BrowserSessions.state(s);
         String host=b.hostname.isEmpty()?getString(R.string.host_unknown):b.hostname;
-        hostname.setText(getString(R.string.host_security,host,getString(b.security==1?R.string.transport_secure:b.security==2?R.string.transport_not_secure:R.string.transport_unknown)));
+        updateAddress(b);
+        hostname.setText(getString(R.string.host_security,host,getString(BrowserPolicy.isHttp(b.address)?R.string.transport_http:b.security==1?R.string.transport_secure:b.security==2?R.string.transport_not_secure:R.string.transport_unknown)));
         boolean recovery=b.needsRecovery(s.isOpen());
         recoveryPanel.setVisibility(recovery?View.VISIBLE:View.GONE);
         view.setImportantForAccessibility(recovery?View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS:View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
         reload.setEnabled(!b.recovering&&!recoveryInProgress);
+        go.setEnabled(!recoveryInProgress&&(!b.recovering||recovery));
         back.setEnabled(b.back&&!recovery&&!b.recovering);forward.setEnabled(b.forward&&!recovery&&!b.recovering);
         stop.setEnabled(b.loading&&!recovery);progress.setVisibility(b.loading&&!recovery?View.VISIBLE:View.GONE);progress.setProgress(b.progress);
         popup.setVisibility(BrowserSessions.popup()!=null?View.VISIBLE:View.GONE);

@@ -1,5 +1,10 @@
 <resources>
     <string name="app_name">GPT Browser Client</string>
+    <string name="address_hint">Enter website URL</string>
+    <string name="go_address">Go</string>
+    <string name="invalid_address">Enter a valid HTTP or HTTPS website address.</string>
+    <string name="transport_http">HTTP — connection is not encrypted</string>
+    <string name="test_build">General browsing test · %1$s</string>
     <string name="back">Back</string>
     <string name="forward">Forward</string>
     <string name="home">Home</string>
@@ -32,7 +37,7 @@
     <string name="transport_unknown">Connection security not yet reported</string>
     <string name="process_stopped">Browser session stopped. Use Recover after checking the previous action, or Home to start fresh.</string>
     <string name="recover">Recover</string>
-    <string name="recovery_panel">Browser content is unavailable. Use Recover after checking the previous website action, or Home to open ChatGPT again. Your sign-in profile has not been cleared.</string>
+    <string name="recovery_panel">Browser content is unavailable. Use the address bar to open a website, Recover after checking the previous website action, or Home to open ChatGPT again. Your sign-in profile has not been cleared.</string>
     <string name="recovery_review">Browser page reopened. Reading position and unsent text are not restored by this recovery. Check whether the previous message or action completed before retrying.</string>
     <string name="recovery_reading_pending">Conversation reopened; attempting reading position recovery. Check previous actions. Drafts are not restored.</string>
     <string name="recovery_reading_restored">Reading position restored approximately. Check previous actions; unsent drafts are not restored.</string>
