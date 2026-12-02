@@ -9,8 +9,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
-      CANDIDATE_SHA: 518924bfd077ae30f36aefc8cdbdad289afbf5fe
-      CANDIDATE_TREE: ec5368e3e6a88b33f7f79f48f6b66198ab7f2d18
+      CANDIDATE_SHA: da31708cd7fe4058c80c2f26fc64f687ef1f574e
+      CANDIDATE_TREE: 641d754fc293f07549adfc8344b933bef0613df9
     steps:
       - name: Retrieve fixed reviewed plan and verified dependency metadata
         shell: bash
@@ -21,15 +21,15 @@ jobs:
           mkdir -p "$RUNNER_TEMP/gbc-v1-evidence"
           curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 2 --max-time 120 \
             -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
-            https://api.github.com/repos/Adrian-RB/gpt-browser-client/actions/artifacts/15530744140/zip \
+            https://api.github.com/repos/Adrian-RB/gpt-browser-client/actions/artifacts/15554261078/zip \
             -o "$RUNNER_TEMP/gbc-plan.zip"
-          echo "84d9f016713a7d10d493eba5ab336cac1385b116f5c451c507672af3a384b131  $RUNNER_TEMP/gbc-plan.zip" | sha256sum --check
-          for file in verification-metadata.xml ordered-tasks.txt flags.txt identity.txt java.txt sdk.txt; do
+          echo "b50b6b02886e5e7700f17fab5e9de5ca89631c35c1c35e9726cb9eda2253b921  $RUNNER_TEMP/gbc-plan.zip" | sha256sum --check
+          for file in verification-metadata.xml ordered-tasks.txt flags.txt identity.txt java.txt sdk.txt environment.txt; do
             unzip -p "$RUNNER_TEMP/gbc-plan.zip" "$file" > "$RUNNER_TEMP/gbc-v1-evidence/reviewed-$file"
           done
           echo "154da71a9a457a630499ffe17b385ca2d5e3ab832a1a0fa68f9aadb205a7882e  $RUNNER_TEMP/gbc-v1-evidence/reviewed-verification-metadata.xml" | sha256sum --check
           echo "5d8f2e380d6f5ebb530dd1bde4675d4c436a622ce59677c7542ed2385f308f81  $RUNNER_TEMP/gbc-v1-evidence/reviewed-ordered-tasks.txt" | sha256sum --check
-          echo "9a20a23819d08ff74a542ab45591f659e4ba7c14795d45969f566b7e7dd3399a  $RUNNER_TEMP/gbc-v1-evidence/reviewed-flags.txt" | sha256sum --check
+          echo "60c6af9f1b74beb6cfb1bebf7791c087bea83373501fdca2daf6cebee0545ff9  $RUNNER_TEMP/gbc-v1-evidence/reviewed-flags.txt" | sha256sum --check
       - name: Prepare exact checkout and toolchain
         shell: bash
         run: |
@@ -43,8 +43,7 @@ jobs:
           test "$(git -C "$RUNNER_TEMP/gbc-v1-source" rev-parse HEAD)" = "$CANDIDATE_SHA"
           test "$(git -C "$RUNNER_TEMP/gbc-v1-source" rev-parse HEAD^{tree})" = "$CANDIDATE_TREE"
           test -z "$(git -C "$RUNNER_TEMP/gbc-v1-source" status --porcelain)"
-          mkdir -p "$RUNNER_TEMP/gbc-v1-source/gradle"
-          cp "$evidence/reviewed-verification-metadata.xml" "$RUNNER_TEMP/gbc-v1-source/gradle/verification-metadata.xml"
+          cmp "$evidence/reviewed-verification-metadata.xml" "$RUNNER_TEMP/gbc-v1-source/gradle/verification-metadata.xml"
           curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 2 --max-time 180 \
             https://services.gradle.org/distributions/gradle-9.6.0-bin.zip -o "$RUNNER_TEMP/gradle.zip"
           echo "bbaeb2fef8710818cf0e261201dab964c572f92b942812df0c3620d62a529a01  $RUNNER_TEMP/gradle.zip" | sha256sum --check
@@ -55,6 +54,15 @@ jobs:
           cat "$ANDROID_HOME/platforms/android-37.2/source.properties" > "$evidence/sdk.txt"
           cmp "$evidence/java.txt" "$evidence/reviewed-java.txt"
           cmp "$evidence/sdk.txt" "$evidence/reviewed-sdk.txt"
+          {
+            echo "Image=$ImageVersion"
+            echo "OS=$(. /etc/os-release; echo "$PRETTY_NAME")"
+            echo "Architecture=$RUNNER_ARCH"
+            echo "AndroidJar=$(sha256sum "$ANDROID_HOME/platforms/android-37.2/android.jar" | cut -d' ' -f1)"
+            echo "BuildTools=$(sha256sum "$ANDROID_HOME/build-tools/36.0.0/source.properties" | cut -d' ' -f1)"
+          } > "$evidence/environment.txt"
+          echo "4750a664710f2f8d083e4bc2a2d34d3f76208b77d03a3d5df326bcf0dbfff484  $evidence/reviewed-environment.txt" | sha256sum --check
+          cmp "$evidence/environment.txt" "$evidence/reviewed-environment.txt"
           printf 'Candidate=%s\nTree=%s\nWorkflow=%s\nImage=%s\n' "$CANDIDATE_SHA" "$CANDIDATE_TREE" "$GITHUB_SHA" "$ImageVersion" > "$evidence/identity.txt"
       - name: Recheck inspected task graph before actual V1 execution
         shell: bash
