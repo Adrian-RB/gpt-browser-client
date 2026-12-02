@@ -8,8 +8,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
-      CANDIDATE_SHA: 83d41945e238046f94156f0a23e2b74426b15246
-      CANDIDATE_TREE: 6589e24a3f79a152191015e9780bbd966e096082
+      CANDIDATE_SHA: fb72fb0edc9c52d39b63df6f4abb2c89d77190f0
+      CANDIDATE_TREE: c90c744853bf8c83cdfe268541a9a2ac3311c794
     steps:
       - name: Prepare exact reviewed source, committed verification metadata and toolchain
         shell: bash
@@ -80,8 +80,8 @@ jobs:
             cat "$evidence/$label/ordered-tasks.txt"
             test -z "$(find . -type f -name '*.apk' -print -quit)"
           }
-          run_plan verify 78 5d8f2e380d6f5ebb530dd1bde4675d4c436a622ce59677c7542ed2385f308f81 626a4caf2c2ea315e5de96df9050a8b78ac19a2d3d637ba1529d7c3dee75e52b "${verify[@]}"
-          run_plan package 85 897f41f8abbb26b70ad44eef6ec74feeab1a9acc0bde2880fa5c4e699c8977df bf5cb0249306b16a49479dced474eaa75828f3c3e31645a5fb36fcf2e577cdd9 "${package[@]}"
+          run_plan verify 78 5d8f2e380d6f5ebb530dd1bde4675d4c436a622ce59677c7542ed2385f308f81 685a34a1d2cff2b6f0316ba7fb99a0935946c3eabb6caa105eb1a209e8d65512 "${verify[@]}"
+          run_plan package 85 897f41f8abbb26b70ad44eef6ec74feeab1a9acc0bde2880fa5c4e699c8977df d263f11e13773f4c4ae4deb3d0944b6207e48f051488e5ce59d29b3e3250ba75 "${package[@]}"
           echo 'Exact reviewed V1/V3 graphs, flags, environment and source matched; no APK output yet.'
       - name: Execute V1 compile, unit tests and lint on both ABI variants
         shell: bash
@@ -94,6 +94,24 @@ jobs:
           "$RUNNER_TEMP/gradle-9.6.0/bin/gradle" --no-daemon --console=plain --dependency-verification strict \
             -PsourceRevision="$CANDIDATE_SHA" :app:compileArm64DebugJavaWithJavac :app:testArm64DebugUnitTest :app:lintArm64Debug \
             :app:compileX64DebugJavaWithJavac :app:testX64DebugUnitTest :app:lintX64Debug 2>&1 | tee "$evidence/v1.log"
+      - name: Capture available test and lint reports even on failure
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          source="$RUNNER_TEMP/gbc-auth-exec-source"
+          evidence="$RUNNER_TEMP/gbc-auth-exec-evidence"
+          mkdir -p "$evidence"
+          if test -d "$source/app/build/test-results"; then cp -a "$source/app/build/test-results" "$evidence/"; fi
+          if test -d "$source/app/build/reports"; then cp -a "$source/app/build/reports" "$evidence/"; fi
+          if test -d "$source/app/build/intermediates"; then
+            while IFS= read -r -d '' report; do
+              destination="$evidence/intermediate-lint/${report#"$source/app/build/intermediates/"}"
+              mkdir -p "$(dirname "$destination")"
+              cp "$report" "$destination"
+              if [[ "$report" == *.txt ]]; then cat "$report"; fi
+            done < <(find "$source/app/build/intermediates" -type f -name 'lint-results-*.txt' -print0)
+          fi
       - name: Verify exact test and lint results; prohibit APK output
         shell: bash
         run: |
@@ -150,33 +168,32 @@ jobs:
           cert="$RUNNER_TEMP/gbc-delivery-cert.pem"
           cat > "$cert" <<'CERT'
           -----BEGIN CERTIFICATE-----
-          MIIEXzCCAsegAwIBAgIUZoeWjWLl8a6VdXZsaQzevBR0qeIwDQYJKoZIhvcNAQEL
-          BQAwPzE9MDsGA1UEAww0R1BUIEJyb3dzZXIgQ2xpZW50IHByaXZhdGUgY29udGVu
-          dCByZWNvdmVyeSBkZWxpdmVyeTAeFw0yNjEyMDIxMzIxMTdaFw0yNjEyMDUxMzIx
-          MTdaMD8xPTA7BgNVBAMMNEdQVCBCcm93c2VyIENsaWVudCBwcml2YXRlIGNvbnRl
-          bnQgcmVjb3ZlcnkgZGVsaXZlcnkwggGiMA0GCSqGSIb3DQEBAQUAA4IBjwAwggGK
-          AoIBgQDinTFgTZRvNW0qZgzgBQvvWTSSkpTiq0k+K+rrikmnhehWFWWZN1mI5CHR
-          DvNt4qMQcQ6umijW++o93tYCqRaXTB8rEUAqsbjcX5PxYEYyfP0QInI8hZc1+ibB
-          j/juTSBmfjRB1NAnDbLwrgVXZnBYA03QgvNTeTam/XcjGdayB1FyxUxBFb6K0u49
-          MQo/CzqHHuGqwRJisQHVLbHHK9lFLRUIzUNktiR54/E7XVZKV+9KTVLqo1PHaUo3
-          8FwjeJ3o8aV/b7K0v/Gc/0mQZzkjwj58R/G6K4InW6zu3a+j24p5xakI+gut6WW/
-          q70mSTor01tv5f7f+7+J32nb0qqsFy5kEKws2uGV5MBpmB+1R5iot6afP8sWEdgX
-          LECBb1cTxUcXK9m38N2/JRdFwKve4cl1PV4Sz5ZSE5n/btbDZ6URDDVwgdJqeHNO
-          EpHZjRrI2kkHTWidXhrobon+UolNonJcO5K/FN0nlOFmM0eDUBraFCNiKJVQxQKj
-          3qBcFMsCAwEAAaNTMFEwHQYDVR0OBBYEFDPxOXcC8A+BJq2fVUl2vB1IotvIMB8G
-          A1UdIwQYMBaAFDPxOXcC8A+BJq2fVUl2vB1IotvIMA8GA1UdEwEB/wQFMAMBAf8w
-          DQYJKoZIhvcNAQELBQADggGBAL+mdFlZYf9c04qBVRTRsTlv6cHv/2AOp+Y7EUhN
-          H0xOIWeDCaCbpIynFFnHuzHpgEcGC5goDgsbQEVhdfTIvckjSz4XvtOZ7MfJVtRb
-          LzwfxG8sXaPf1ZtKG0Jg6WZp1ikGQU159e7dgGwCxsFMgx2C2cMfYyktOBqzPKGg
-          99c0Sng/sKN9vSyXdRMq1YLgGrRMNk7l8udsnq5Ebj8QGgzipnMuxjAV9FvAJNgV
-          DXdQ3w0FJVxEERFslTb3gM5JWwWGL0PlvPtedG+wX298QtxMIjVNPdi9APQ3hWqV
-          K+tdUL8UfHfEq+6JZZ1DSZqpAiAIRN6xwZML4hEUARiMbG4DU91tTPX7yEWuhK9u
-          ZsjgA9mxRWA/j1uOMwJXpF67sSQGtk9VBIS+q8eT4oB1QE4gvg3naQdYJBiGo2/R
-          +TLd6KAvKEZuIPAiBfUBBNn3J+BkXNREAYkUS3gz9TscUk0JkTNVqxkQkgNSvd7q
-          dd4goR0eNcqca8FNfyCshW2cUQ==
+          MIIEMTCCApmgAwIBAgIUR176U/7RRpxUuPLQ5Q4Y3+KKU4IwDQYJKoZIhvcNAQEL
+          BQAwKDEmMCQGA1UEAwwdR0JDIHByaXZhdGUgcmVjb3ZlcnkgZGVsaXZlcnkwHhcN
+          MjYxMjAyMTQwODQzWhcNMjYxMjA1MTQwODQzWjAoMSYwJAYDVQQDDB1HQkMgcHJp
+          dmF0ZSByZWNvdmVyeSBkZWxpdmVyeTCCAaIwDQYJKoZIhvcNAQEBBQADggGPADCC
+          AYoCggGBAMthEeRJv+T85N6jQTgb9Ch+4AqNShSBO1jySC7HSmmKrQZFi7vfmXaf
+          HEO0YEZ388btsF/Ow/e3ouxVxBpIbnMfrMO99wrdBSau3VwzIakM9c5SW56TpU32
+          ikVpxl+C7BmlwU0kq2nUuaJnWP2MJgKvwnwMlt6VJeE+A4U6yDPPCaDa4XQ32vz5
+          FOwAZcWruaJbQKCEvSa7t33eV6awvujGD6gQO3NLVUoyFlhR52o/GDGIFNB7IJ1n
+          sLZzkFvEv31BAdhKUW+jWDKjdHmCpJX3shj5tF2/1VtbMFsh4wfxOjddw02tZPEm
+          lW/sx2YepRQN//mSiMWOjFZwxD2WR9Swsgk3H6QZa9GjsyiyWYTuZlF4IOJLB+0O
+          DHNKuzbX+aahDyOriZxxsWYmwA6upch/t4AJ6ZceUJKPWTXu7lr1ne0jTFB0Nk4W
+          eWWGjKcDzjILeuEQIoqWk8SV6yOf4ioGxSunvltVGnJlyYuOVJJ/Q0KP9CCMdlIi
+          blrjatceEwIDAQABo1MwUTAdBgNVHQ4EFgQU3BjYAC8g9JgWQLfELLx2RjwyyR4w
+          HwYDVR0jBBgwFoAU3BjYAC8g9JgWQLfELLx2RjwyyR4wDwYDVR0TAQH/BAUwAwEB
+          /zANBgkqhkiG9w0BAQsFAAOCAYEAp9apqSLBanLb0He6fZWQvZXOcVKfn18qRmba
+          ihBCsB/uQzOC04+3LTghre4ofLVxMOtbsBOlo8+s+EiO12gB0TviQoTfHDMZx2db
+          aqVpnK2wvTk0GHNL3hVaLFNU6YtpBqZOE23jkJE48dPgRzLQOOeeP9Sg1DsHz//2
+          ckLBAQC9+JKGMrVoVX+ScXHmsh49V9J8J2Ro9jcphRpyhuHKGwhOsJ3t6RA3IhL6
+          Vo7mk+2vncgFCsRG/q1XJGzpgu9H2PGfloX1lGe5d9GDyKnue05lGQgBeVQ283Ll
+          uYR/BpvvPTX02wdnxBUPAS3vygFOZgqDIbmMHNjITZmCMfVHMhOa0JybkiIflb8W
+          IeVxqkMRZaLLsv2roEYt1EKqKDvtIvVrYcHdJYup6cZae4sL1m66tW8zZXyoC2hp
+          qwxafYWvkM9yas1wmxPGYfrMuG7k6zAsOIPKPJak3GiuK2w0HqEQwHAkhoWOI/3+
+          3a/IAJvBxBOa0bOZ89yG24p2162V
           -----END CERTIFICATE-----
           CERT
-          test "$(openssl x509 -in "$cert" -noout -fingerprint -sha256 | cut -d= -f2 | tr -d :)" = 6355E13538041C10E8DC87BDFA41A83F698A9DE6A0CBD94FFF1F00FF73D1BEC7
+          test "$(openssl x509 -in "$cert" -noout -fingerprint -sha256 | cut -d= -f2 | tr -d :)" = 65D5D82433FD938B3924EBFFCE6A2374EFC8343FE9172E589E75441F95A93EE3
           sdk="$ANDROID_HOME/build-tools/36.0.0"
           mapfile -t all < <(find "$src/app/build/outputs/apk" -type f -name '*.apk' | sort)
           test "${#all[@]}" = 2
