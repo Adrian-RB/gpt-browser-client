@@ -34,9 +34,16 @@ final class BrowserSessions {
         }
     }
     static GeckoRuntime runtime(Context context){
-        if(runtime==null)runtime=GeckoRuntime.create(context.getApplicationContext());
+        if(runtime==null){runtime=GeckoRuntime.create(context.getApplicationContext());
+            ReadingBridge.install(runtime,((BrowserApplication)context.getApplicationContext()).diagnostics());}
         return runtime;
     }
+    static GeckoSession existingPrimary(){return primary;}
+    static void observePosition(GeckoSession session,String route,ReadingPosition point){
+        if(session!=primary||routeStore==null||!state(session).acceptPosition(route,point))return;
+        routeStore.position(route,point,state(session).diagnosticId);
+    }
+    static void refreshReadingStatus(GeckoSession session){BrowserActivity activity=owner.get();if(activity!=null)activity.refreshReadingStatus(session);}
     static BrowserState state(GeckoSession s){return states.computeIfAbsent(s,ignored->new BrowserState());}
     private static GeckoSession open(Context context){
         GeckoSession replacement=new GeckoSession();
@@ -46,7 +53,7 @@ final class BrowserSessions {
     }
     static GeckoSession primary(Context context){
         // Preserve a failed session and its checkpoint until the owner explicitly chooses recovery.
-        if(primary==null){primary=open(context);needsInitialLoad=true;}
+        if(primary==null){primary=open(context);ReadingBridge.bind(primary,((BrowserApplication)context.getApplicationContext()).diagnostics());needsInitialLoad=true;}
         return primary;
     }
     static boolean consumeInitialLoad(GeckoSession session){
@@ -64,6 +71,7 @@ final class BrowserSessions {
         routeStore.initial(result->{
             if(session!=primary||!session.isOpen()||state.crashed||state.stalled||!state.initialPending)return;
             state.initialPending=false;state.automaticRecovery=result.target!=null;
+            if(result.target!=null)state.armPosition(result.target,result.position);
             BrowserActivity activity=owner.get();
             if(result.unavailable){
                 // Do not replace an unconfirmed prior checkpoint with Home. The user can choose Home explicitly.
@@ -130,7 +138,7 @@ final class BrowserSessions {
         state(replacement).inheritAutomaticLimit(state(old));
         if(keepCheckpoint&&checkpoints.containsKey(old))checkpoints.put(replacement,checkpoints.get(old));
         if(isPopup(old))popup=replacement;
-        else{primary=replacement;needsInitialLoad=false;}
+        else{primary=replacement;needsInitialLoad=false;ReadingBridge.bind(primary,((BrowserApplication)context.getApplicationContext()).diagnostics());}
         clear(old);states.remove(old);checkpoints.remove(old);if(old.isOpen())old.close();
         return replacement;
     }
@@ -142,7 +150,7 @@ final class BrowserSessions {
     private static void clear(GeckoSession session){
         if(session==null)return;
         session.setNavigationDelegate(null);session.setProgressDelegate(null);session.setContentDelegate(null);
-        session.setPromptDelegate(null);session.setPermissionDelegate(null);
+        session.setPromptDelegate(null);session.setPermissionDelegate(null);ReadingBridge.unbind(session);
     }
     private BrowserSessions(){}
 }

@@ -99,6 +99,7 @@ public final class BrowserActivity extends Activity {
         if(BrowserSessions.consumeInitialLoad(session)){BrowserSessions.initialLoad(this,session,history);render(session);}
         watchPaint();
     }
+    void refreshReadingStatus(GeckoSession session){render(session);}
     void routeCheckpointUnavailable(){report(DiagnosticEvent.Kind.DURABLE_ROUTE_UNAVAILABLE);}
     void initialRouteUnavailable(GeckoSession session){render(session);routeCheckpointUnavailable();}
     void initialRouteFailed(GeckoSession session,RuntimeException failure){render(session);report(DiagnosticEvent.failure(DiagnosticEvent.Kind.RECOVERY_FAILED,failure));}
@@ -134,7 +135,7 @@ public final class BrowserActivity extends Activity {
         stop.setEnabled(b.loading&&!recovery);progress.setVisibility(b.loading&&!recovery?View.VISIBLE:View.GONE);progress.setProgress(b.progress);
         popup.setVisibility(BrowserSessions.popup()!=null?View.VISIBLE:View.GONE);
         reload.setText(recovery?R.string.recover:R.string.reload);
-        status.setText(b.crashed||!s.isOpen()?R.string.process_stopped:b.stalled?R.string.paint_stalled:b.failed?R.string.failed:b.recovering?R.string.recovering:b.loading?R.string.loading:!b.painted?R.string.waiting_for_paint:b.automaticRecovery?R.string.recovery_review:R.string.ready);
+        status.setText(b.crashed||!s.isOpen()?R.string.process_stopped:b.stalled?R.string.paint_stalled:b.failed?R.string.failed:b.recovering?R.string.recovering:b.loading?R.string.loading:!b.painted?R.string.waiting_for_paint:b.automaticRecovery?(b.positionRestored()?R.string.recovery_reading_restored:b.positionPending()?R.string.recovery_reading_pending:R.string.recovery_review):R.string.ready);
     }
     private void bind(GeckoSession session){
         session.setNavigationDelegate(new GeckoSession.NavigationDelegate(){
@@ -270,10 +271,12 @@ public final class BrowserActivity extends Activity {
             note(DiagnosticEvent.Operation.RECOVERY_REQUESTED,requested);
             if(home)BrowserSessions.clearRoute(requested);
             GeckoSession.SessionState snapshot=home||automaticTarget!=null?null:BrowserSessions.recoveryCheckpoint(requested);
+            ReadingPosition reading=automaticTarget==null?null:BrowserSessions.state(requested).positionFor(automaticTarget);
             cancelPaintWatch();releaseView();reportedLoadErrors.remove(requested);
             GeckoSession replacement=BrowserSessions.replace(this,requested,automaticTarget!=null);
             BrowserState next=BrowserSessions.state(replacement);
             next.recovering=true;next.automaticRecovery=automaticTarget!=null;
+            if(automaticTarget!=null)next.armPosition(automaticTarget,reading);
             attach(replacement);
             if(automaticTarget!=null){
                 note(DiagnosticEvent.Operation.RECOVERY_AUTOMATIC,replacement);

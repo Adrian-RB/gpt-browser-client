@@ -18,8 +18,9 @@ import javax.crypto.SecretKey;
 /** Single owner-process worker: bounded latest-state queue, authenticated atomic records, no backup. */
 final class RecoveryRouteStore {
     static final class Result {
-        final String target;final boolean unavailable;
-        Result(String target,boolean unavailable){this.target=target;this.unavailable=unavailable;}
+        final String target;final boolean unavailable;final ReadingPosition position;
+        Result(String target,boolean unavailable){this(target,unavailable,null);}
+        Result(String target,boolean unavailable,ReadingPosition position){this.target=target;this.unavailable=unavailable;this.position=position;}
     }
     private static final String ALIAS="gbc-working-route-v1";
     private final AtomicFile file;
@@ -30,6 +31,8 @@ final class RecoveryRouteStore {
     // Main-thread scheduling only; worker owns disk/key/current. One pending value, not a callback queue.
     private boolean started,draining,pending,desiredKnown;
     private String desired,next;
+    private ReadingPosition desiredPosition,nextPosition;
+    private boolean nextHasPosition;
     private java.util.UUID nextSession;
     private RecoveryRoute current=RecoveryRoute.empty();
     private boolean blocked;
@@ -45,31 +48,40 @@ final class RecoveryRouteStore {
                 current=read();
                 if(current.canClaim(System.currentTimeMillis())){
                     RecoveryRoute claimed=current.claim(System.currentTimeMillis());write(claimed);current=claimed;
-                    result=new Result(claimed.target,false);
+                    result=new Result(claimed.target,false,claimed.position);
                 }else result=new Result(null,current.target!=null);
             }catch(Exception invalid){blocked=true;result=new Result(null,true);}
             Result delivered=result;
             main.post(()->callback.accept(delivered));
         });
     }
-    synchronized void offer(String route,java.util.UUID session){
+    synchronized void offer(String route,java.util.UUID session){offer(route,null,false,session);}
+    synchronized void position(String route,ReadingPosition position,java.util.UUID session){
+        if(route==null||position==null||!desiredKnown||!route.equals(desired))return;
+        offer(route,position,true,session);
+    }
+    private void offer(String route,ReadingPosition position,boolean hasPosition,java.util.UUID session){
         if(!started)return;
         if(route!=null&&!route.equals(BrowserPolicy.automaticRecoveryTarget(route)))route=null;
         if(BrowserPolicy.HOME.equals(route))route=null;
-        if(desiredKnown&&Objects.equals(desired,route))return;
-        desiredKnown=true;desired=route;next=route;nextSession=session;pending=true;
+        if(route==null){position=null;hasPosition=false;}
+        boolean sameRoute=desiredKnown&&Objects.equals(desired,route);
+        if(sameRoute&&(!hasPosition||Objects.equals(desiredPosition,position)))return;
+        if(!sameRoute)desiredPosition=null;
+        if(hasPosition)desiredPosition=position;
+        desiredKnown=true;desired=route;next=route;nextPosition=desiredPosition;nextHasPosition=desiredPosition!=null;nextSession=session;pending=true;
         if(!draining){draining=true;worker.execute(this::drain);}
     }
     private void drain(){
         while(true){
-            String route;java.util.UUID session;
+            String route;ReadingPosition position;boolean hasPosition;java.util.UUID session;
             synchronized(this){
                 if(!pending){draining=false;return;}
-                route=next;session=nextSession;pending=false;next=null;nextSession=null;
+                route=next;position=nextPosition;hasPosition=nextHasPosition;session=nextSession;pending=false;next=null;nextPosition=null;nextSession=null;nextHasPosition=false;
             }
             if(blocked)continue;
             try{
-                RecoveryRoute updated=current.observe(route);
+                RecoveryRoute updated=current.observe(route);if(hasPosition)updated=updated.withPosition(route,position);
                 if(!current.same(updated)){
                     write(updated);current=updated;
                     history.note(route==null?DiagnosticEvent.Operation.DURABLE_ROUTE_CLEARED:DiagnosticEvent.Operation.DURABLE_ROUTE_SAVED,session);
