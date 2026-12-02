@@ -30,6 +30,12 @@ final class BrowserPolicy {
         return Decision.CONFIRM;
     }
     static boolean allowedWhileDetached(String value){return decide(value)==Decision.ALLOW;}
+    // Restore only engine history entries within the existing secure navigation boundary.
+    // about:blank is harmless history, but cannot be the current recovery destination.
+    static boolean restoreEntry(String value,boolean current){
+        if("about:blank".equals(value))return !current;
+        return !host(value).isEmpty()&&decide(value)==Decision.ALLOW;
+    }
     // Diagnostics never receive the URL, hostname, query, or page contents.
     static boolean isServiceHost(String value) {
         String host = host(value);

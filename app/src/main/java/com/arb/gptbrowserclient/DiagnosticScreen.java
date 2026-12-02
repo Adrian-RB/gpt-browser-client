@@ -36,18 +36,18 @@ final class DiagnosticScreen {
     void show(){
         String[] filters=activity.getResources().getStringArray(R.array.diagnostic_filters);
         dialog=new AlertDialog.Builder(activity).setTitle(R.string.error_history).setItems(filters,(d,which)->{
-            if(which==7){confirmClear();return;}
+            if(which==8){confirmClear();return;}
             choose(which);
         }).setNegativeButton(R.string.close,null).show();
     }
     private void choose(int filter){
         DiagnosticStore.Snapshot snapshot=history.snapshot();
         List<DiagnosticReport> reports=new ArrayList<>();
-        String[] keys={"","Critical","Error","Warning","Browser","Files and permissions","Diagnostics"};
+        String[] keys={"","Critical","Error","Warning","Information","Browser","Files and permissions","Diagnostics"};
         Map<String,Integer> counts=new HashMap<>();
         for(DiagnosticReport report:snapshot.reports){
             counts.merge(report.event.kind.code,1,Integer::sum);
-            if(filter==0||keys[filter].equals(filter<=3?report.event.severity():report.event.component()))reports.add(report);
+            if(filter==0||keys[filter].equals(filter<=4?report.event.severity():report.event.component()))reports.add(report);
         }
         if(reports.isEmpty()){
             preview(activity.getString(snapshot.complete?R.string.no_reports:R.string.history_unavailable)+"\n"+buildInfo());return;

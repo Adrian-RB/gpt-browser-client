@@ -6,19 +6,21 @@ import org.mozilla.geckoview.GeckoSession;
 import java.lang.ref.WeakReference;
 import java.util.IdentityHashMap;
 
-/** Main-thread session ownership; replace stale Activity delegates before reattachment. */
+/** Main-thread process-scoped ownership. Never serialize Gecko's form-containing snapshots. */
 final class BrowserSessions {
     private static GeckoRuntime runtime;
     private static GeckoSession primary,popup;
     private static boolean needsInitialLoad;
     private static WeakReference<BrowserActivity> owner=new WeakReference<>(null);
     private static final IdentityHashMap<GeckoSession,BrowserState> states=new IdentityHashMap<>();
+    private static final IdentityHashMap<GeckoSession,GeckoSession.SessionState> checkpoints=new IdentityHashMap<>();
     static void claim(BrowserActivity next){
         BrowserActivity previous=owner.get();
         if(previous!=null&&previous!=next)previous.detachForReplacement();
         owner=new WeakReference<>(next);
     }
     static boolean owns(BrowserActivity candidate){return owner.get()==candidate;}
+    static boolean known(GeckoSession s){return s!=null&&(s==primary||s==popup);}
     static void release(BrowserActivity candidate){
         if(owns(candidate)){
             DiagnosticHistory history=((BrowserApplication)candidate.getApplication()).diagnostics();
@@ -35,14 +37,15 @@ final class BrowserSessions {
         return runtime;
     }
     static BrowserState state(GeckoSession s){return states.computeIfAbsent(s,ignored->new BrowserState());}
+    private static GeckoSession open(Context context){
+        GeckoSession replacement=new GeckoSession();
+        replacement.open(runtime(context));
+        replacement.setPriorityHint(GeckoSession.PRIORITY_HIGH);
+        state(replacement);return replacement;
+    }
     static GeckoSession primary(Context context){
-        if(primary==null||!primary.isOpen()||state(primary).crashed){
-            GeckoSession old=primary;
-            if(old!=null){clear(old);states.remove(old);if(old.isOpen())old.close();}
-            primary=null;
-            GeckoSession replacement=new GeckoSession();
-            replacement.open(runtime(context));primary=replacement;state(primary);needsInitialLoad=true;
-        }
+        // Preserve a failed session and its checkpoint until the owner explicitly chooses recovery.
+        if(primary==null){primary=open(context);needsInitialLoad=true;}
         return primary;
     }
     static boolean consumeInitialLoad(GeckoSession session){
@@ -50,17 +53,46 @@ final class BrowserSessions {
         needsInitialLoad=false;return true;
     }
     static GeckoSession active(Context context){
-        if(popup!=null&&(!popup.isOpen()||state(popup).crashed))closePopup();
-        return popup==null?primary(context):popup;
+        return popup!=null&&(popup.isOpen()||state(popup).crashed)?popup:primary(context);
     }
+    static GeckoSession popup(){return popup;}
     static GeckoSession newPopup(){
         if(popup!=null)return null;
         popup=new GeckoSession();state(popup);return popup;
     }
     static boolean isPopup(GeckoSession session){return popup!=null&&popup==session;}
+    static void checkpoint(GeckoSession session,GeckoSession.SessionState snapshot,DiagnosticHistory history){
+        if(!known(session)||state(session).crashed)return;
+        // All entries must satisfy the existing navigation policy. Never log their values.
+        try{
+            int count=snapshot.size(),current=snapshot.getCurrentIndex();
+            if(count<1||count>200||current<0||current>=count){checkpoints.remove(session);return;}
+            for(int i=0;i<count;i++)if(!BrowserPolicy.restoreEntry(snapshot.get(i).getUri(),i==current)){
+                checkpoints.remove(session);return;
+            }
+            boolean first=!checkpoints.containsKey(session);
+            checkpoints.put(session,snapshot);
+            if(first)history.note(DiagnosticEvent.Operation.SESSION_CHECKPOINT);
+        }catch(RuntimeException invalid){checkpoints.remove(session);}
+    }
+    static GeckoSession.SessionState takeCheckpoint(GeckoSession session){return checkpoints.remove(session);}
+    static boolean stopped(GeckoSession session,DiagnosticHistory history,boolean crash){
+        if(!known(session)||state(session).crashed)return false;
+        state(session).crash();
+        history.note(crash?DiagnosticEvent.Operation.CONTENT_CRASHED:DiagnosticEvent.Operation.CONTENT_KILLED);
+        return true;
+    }
+    static GeckoSession replace(Context context,GeckoSession old){
+        if(!known(old))throw new IllegalStateException("Unknown session");
+        GeckoSession replacement=open(context);
+        if(isPopup(old))popup=replacement;
+        else{primary=replacement;needsInitialLoad=false;}
+        clear(old);states.remove(old);checkpoints.remove(old);if(old.isOpen())old.close();
+        return replacement;
+    }
     static void closePopup(){
         if(popup!=null){
-            GeckoSession old=popup;popup=null;clear(old);states.remove(old);if(old.isOpen())old.close();
+            GeckoSession old=popup;popup=null;clear(old);states.remove(old);checkpoints.remove(old);if(old.isOpen())old.close();
         }
     }
     private static void clear(GeckoSession session){

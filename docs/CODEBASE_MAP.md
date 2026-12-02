@@ -11,7 +11,9 @@ Application source is isolated; main has docs and authorized manual verification
 | ../app/src/main/java/com/arb/gptbrowserclient/BrowserApplication.java | Process diagnostics, best-effort crash-time record |
 | ../app/src/main/java/com/arb/gptbrowserclient/BrowserActivity.java | Native controls, engine delegates, exact occurrence presentation |
 | ../app/src/main/java/com/arb/gptbrowserclient/BrowserSessions.java | Gecko runtime, Activity ownership, primary/popup sessions |
-| ../app/src/main/java/com/arb/gptbrowserclient/BrowserState.java | Session-specific navigation/loading/security state |
+| ../app/src/main/java/com/arb/gptbrowserclient/BrowserState.java | Session-specific navigation, painting, recovery and security state |
+| ../app/src/main/java/com/arb/gptbrowserclient/BrowserPermissions.java | Shared permission policy and typed sanitized denial evidence |
+| ../app/src/main/java/com/arb/gptbrowserclient/ProcessExitEvidence.java | Best-effort sanitized Android previous-process reason |
 | ../app/src/main/java/com/arb/gptbrowserclient/BrowserPolicy.java | Navigation decisions |
 | ../app/src/main/java/com/arb/gptbrowserclient/DetachedBrowser.java | Activity-free delegates preserve navigation boundary and observed state |
 | ../app/src/main/java/com/arb/gptbrowserclient/BrowserPrompts.java | Website prompts and external handoff |

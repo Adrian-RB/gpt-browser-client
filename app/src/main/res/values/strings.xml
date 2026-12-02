@@ -30,7 +30,12 @@
     <string name="transport_secure">Engine reports secure connection</string>
     <string name="transport_not_secure">Engine reports connection not secure</string>
     <string name="transport_unknown">Connection security not yet reported</string>
-    <string name="process_stopped">Browser process stopped. Use Home or Reload after checking the previous action.</string>
+    <string name="process_stopped">Browser session stopped. Use Recover after checking the previous action, or Home to start fresh.</string>
+    <string name="recover">Recover</string>
+    <string name="paint_stalled">No browser content has rendered yet. Check the connection; use Recover or Home if the screen remains blank.</string>
+    <string name="waiting_for_paint">Waiting for website content</string>
+    <string name="recovering">Restoring browser session. Sign-in may need to be restarted.</string>
+    <string name="recovery_message">Check whether your previous website action completed before continuing. Recovery may restore the last browser page if available, or open ChatGPT again. Repeated request prompts are blocked during recovery. Your existing browser profile is preserved.</string>
     <string name="reporter_fallback">The diagnostic reporter could not capture the full error. Copy this notice before restarting.</string>
     <string name="technical_details">Technical Details</string>
     <string name="error_history">Error History &amp; Diagnostics</string>
@@ -57,7 +62,7 @@
     <string name="repost_title">Resubmit website request?</string>
     <string name="repost_message">Continuing may repeat an earlier action. Cancel if the previous result is uncertain.</string>
     <string-array name="diagnostic_filters">
-        <item>All reports</item><item>Critical</item><item>Error</item><item>Warning</item>
+        <item>All reports</item><item>Critical</item><item>Error</item><item>Warning</item><item>Information</item>
         <item>Browser</item><item>Files and permissions</item><item>Diagnostics</item><item>Clear history</item>
     </string-array>
 </resources>

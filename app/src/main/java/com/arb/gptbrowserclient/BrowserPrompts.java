@@ -79,6 +79,10 @@ final class BrowserPrompts implements GeckoSession.PromptDelegate {
             ()->p.confirm(AllowOrDeny.ALLOW),()->p.confirm(AllowOrDeny.DENY));
     }
     @Override public GeckoResult<PromptResponse> onRepostConfirmPrompt(GeckoSession s,RepostConfirmPrompt p){
+        if(BrowserSessions.known(s)&&BrowserSessions.state(s).recovering){
+            errors.accept(new DiagnosticEvent(DiagnosticEvent.Kind.RECOVERY_REPOST_BLOCKED));
+            return GeckoResult.fromValue(p.confirm(AllowOrDeny.DENY));
+        }
         return dialog(activity.getString(R.string.repost_title),activity.getString(R.string.repost_message),
             null,()->p.confirm(AllowOrDeny.ALLOW),()->p.confirm(AllowOrDeny.DENY));
     }

@@ -27,23 +27,26 @@ final class DetachedBrowser {
             }
         });
         session.setProgressDelegate(new GeckoSession.ProgressDelegate(){
-            @Override public void onPageStart(GeckoSession s,String url){state.start();}
+            @Override public void onPageStart(GeckoSession s,String url){history.note(DiagnosticEvent.Operation.PAGE_STARTED);state.start();}
             @Override public void onProgressChange(GeckoSession s,int value){state.progress=Math.max(0,Math.min(100,value));}
             @Override public void onPageStop(GeckoSession s,boolean success){
-                boolean alreadyFailed=state.failed;state.stop(success);
+                boolean alreadyFailed=state.failed;state.stop(success);state.recovering=false;
+                history.note(success?DiagnosticEvent.Operation.PAGE_SUCCEEDED:DiagnosticEvent.Operation.PAGE_FAILED);
                 if(!success&&!alreadyFailed)history.record(DiagnosticEvent.Kind.PAGE_FAILED);
             }
             @Override public void onSecurityChange(GeckoSession s,SecurityInformation info){state.security=info.isSecure?1:2;}
+            @Override public void onSessionStateChange(GeckoSession s,GeckoSession.SessionState snapshot){BrowserSessions.checkpoint(s,snapshot,history);}
         });
         session.setPermissionDelegate(new GeckoSession.PermissionDelegate(){
-            @Override public void onAndroidPermissionsRequest(GeckoSession s,String[] requested,Callback callback){callback.reject();history.record(DiagnosticEvent.Kind.PERMISSION_DENIED);}
+            @Override public void onAndroidPermissionsRequest(GeckoSession s,String[] requested,Callback callback){callback.reject();BrowserPermissions.androidDenied(history,requested);}
             @Override public GeckoResult<Integer> onContentPermissionRequest(GeckoSession s,ContentPermission permission){
-                boolean allowed=(permission.permission==PERMISSION_AUTOPLAY_INAUDIBLE||permission.permission==PERMISSION_PERSISTENT_STORAGE)
-                    &&BrowserPolicy.isServiceHost(permission.uri)&&(permission.thirdPartyOrigin==null||permission.thirdPartyOrigin.isEmpty()||BrowserPolicy.isServiceHost(permission.thirdPartyOrigin));
-                if(!allowed)history.record(DiagnosticEvent.Kind.PERMISSION_DENIED);
+                boolean allowed=BrowserPermissions.allowed(permission);
+                if(!allowed)BrowserPermissions.contentDenied(history,permission.permission);
                 return GeckoResult.fromValue(allowed?ContentPermission.VALUE_ALLOW:ContentPermission.VALUE_DENY);
             }
-            @Override public void onMediaPermissionRequest(GeckoSession s,String uri,MediaSource[] video,MediaSource[] audio,MediaCallback callback){callback.reject();history.record(DiagnosticEvent.Kind.PERMISSION_DENIED);}
+            @Override public void onMediaPermissionRequest(GeckoSession s,String uri,MediaSource[] video,MediaSource[] audio,MediaCallback callback){
+                callback.reject();BrowserPermissions.mediaDenied(history,video!=null&&video.length>0,audio!=null&&audio.length>0);
+            }
         });
         session.setContentDelegate(new GeckoSession.ContentDelegate(){
             @Override public void onExternalResponse(GeckoSession s,WebResponse response){
@@ -51,8 +54,10 @@ final class DetachedBrowser {
                 catch(java.io.IOException failure){history.record(DiagnosticEvent.failure(DiagnosticEvent.Kind.FILE_INTERRUPTED,failure));}
             }
             @Override public void onCloseRequest(GeckoSession s){close.run();}
-            @Override public void onCrash(GeckoSession s){state.crash();history.record(DiagnosticEvent.Kind.PROCESS_FAILED);}
-            @Override public void onKill(GeckoSession s){state.crash();history.record(DiagnosticEvent.Kind.PROCESS_FAILED);}
+            @Override public void onCrash(GeckoSession s){if(BrowserSessions.stopped(s,history,true))history.record(DiagnosticEvent.Kind.CONTENT_CRASH);}
+            @Override public void onKill(GeckoSession s){if(BrowserSessions.stopped(s,history,false))history.record(DiagnosticEvent.Kind.CONTENT_KILL);}
+            @Override public void onFirstContentfulPaint(GeckoSession s){state.firstPaint();history.note(DiagnosticEvent.Operation.FIRST_PAINT);}
+            @Override public void onPaintStatusReset(GeckoSession s){state.paintReset();history.note(DiagnosticEvent.Operation.PAINT_RESET);}
         });
     }
 }

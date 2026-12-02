@@ -30,6 +30,17 @@ public class DiagnosticReportTest {
         DiagnosticReport r=new DiagnosticReport(e,"0.0.1-dev","Unavailable","161.0","arm64-debug",36,Collections.emptyList());
         assertEquals(403,r.structured().get("httpStatus"));assertTrue(r.text().contains("HTTP status: 403"));
     }
+    @Test public void lifecycleAndPermissionReportsRemainTypedAndLegacyProcessCodeDecodes()throws Exception{
+        for(DiagnosticEvent.Kind k:Arrays.asList(DiagnosticEvent.Kind.PROCESS_FAILED,DiagnosticEvent.Kind.CONTENT_CRASH,
+                DiagnosticEvent.Kind.CONTENT_KILL,DiagnosticEvent.Kind.PERMISSION_POLICY,DiagnosticEvent.Kind.APP_EXIT_LOW_MEMORY)){
+            DiagnosticReport r=new DiagnosticReport(new DiagnosticEvent(k),"0.0.1-dev","Unavailable","161.0","arm64-debug",36,
+                Arrays.asList(DiagnosticEvent.Operation.APP_PAUSE,DiagnosticEvent.Operation.APP_RESUME,DiagnosticEvent.Operation.PERMISSION_CAMERA));
+            DiagnosticReport restored=DiagnosticReport.decode(r.encode());assertEquals(r.text(),restored.text());
+            assertTrue(restored.text().contains("PERMISSION_CAMERA"));assertTrue(restored.text().contains(k.code));
+        }
+        assertNotEquals(DiagnosticEvent.Kind.CONTENT_CRASH.code,DiagnosticEvent.Kind.CONTENT_KILL.code);
+        assertEquals("Information",DiagnosticEvent.Kind.PERMISSION_POLICY.severity);
+    }
     @Test public void invalidPersistedRecordsAreRejected()throws Exception{
         DiagnosticReport r=new DiagnosticReport(new DiagnosticEvent(DiagnosticEvent.Kind.COPY_FAILED),"0.0.1-dev","Unavailable","161.0","arm64-debug",36,Collections.emptyList());
         byte[] bytes=r.encode();byte[] corrupt=Arrays.copyOf(bytes,bytes.length+1);

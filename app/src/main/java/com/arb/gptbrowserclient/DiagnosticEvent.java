@@ -17,6 +17,17 @@ final class DiagnosticEvent {
         POPUP_LIMIT("GV-POPUP","Temporary window unavailable","Another temporary window is active.","Close that window before continuing.","Warning","Browser","Preserved","Unknown","Unknown"),
         APP_CRASH("GV-APP-CRASH","Previous application crash","An uncaught Java exception was observed.","Check whether the previous website action completed before retrying.","Critical","Browser","Unknown","Unknown","Unknown"),
         PROCESS_FAILED("GV-PROCESS","Browser process stopped","Gecko reported a crash or process kill.","Reopen the browser; do not automatically resend messages.","Critical","Browser","Unknown","Unknown","Unknown"),
+        CONTENT_CRASH("GV-CONTENT-CRASH","Browser content crashed","Gecko reported onCrash; the reason is unavailable.","Use Recover after checking the previous action, or Home to start fresh.","Critical","Browser","Unknown","Unknown","Unknown"),
+        CONTENT_KILL("GV-CONTENT-KILL","Browser content process killed","Gecko reported onKill; the reason is unavailable.","Use Recover after checking the previous action, or Home to start fresh.","Critical","Browser","Unknown","Unknown","Unknown"),
+        SESSION_UNAVAILABLE("GV-SESSION","Browser session unavailable","The selected session is closed or could not be attached.","Use Recover or Home. Check uncertain website actions before retrying.","Error","Browser","Unknown","Unknown","Unknown"),
+        PAINT_TIMEOUT("GV-PAINT","Browser content not rendered","No first content paint was observed during the foreground observation window; the cause is unknown.","Check the connection. Use Recover or Home if the screen remains blank.","Warning","Browser","Unknown","Unknown","Unknown"),
+        RECOVERY_FAILED("GV-RECOVERY","Session recovery failed","The requested session recovery did not complete.","Use Home to start fresh; check the previous website action before retrying.","Error","Browser","Unknown","Unknown","Unknown"),
+        RECOVERY_REPOST_BLOCKED("GV-RECOVERY-POST","Recovery prevented a repeated request","Gecko requested resubmission during session recovery. The request was denied.","Check the website state before explicitly repeating the original action.","Warning","Browser","Unknown","Unknown","Not applicable"),
+        APP_EXIT_LOW_MEMORY("GV-EXIT-MEMORY","Previous application process ended","Android reports low memory for a previous main process exit. Observed at this launch; the earlier build identity is unavailable.","Resume normally or restart sign-in; check uncertain website actions.","Warning","Browser","Unknown","Unknown","Unknown"),
+        APP_EXIT_CRASH("GV-EXIT-CRASH","Previous application process crashed","Android reports a Java or native crash for a previous main process exit. Observed at this launch; the earlier build identity is unavailable.","Resume normally or restart sign-in; copy this report if repeated.","Critical","Browser","Unknown","Unknown","Unknown"),
+        APP_EXIT_ANR("GV-EXIT-ANR","Previous application process was unresponsive","Android reports an ANR for a previous main process exit. Observed at this launch; the earlier build identity is unavailable.","Resume normally; check uncertain website actions.","Warning","Browser","Unknown","Unknown","Unknown"),
+        APP_EXIT_OTHER("GV-EXIT-OTHER","Previous application process ended","Android reports another or unknown main process exit reason. Observed at this launch; the earlier build identity is unavailable.","Resume normally; the earlier authentication flow may need to be restarted.","Information","Browser","Unknown","Unknown","Unknown"),
+        PERMISSION_POLICY("GV-PERMISSION-POLICY","Permission restricted by browser policy","A website permission was intentionally denied. Request category is in operation history.","Use a supported browser action; sensitive permissions are unavailable in this milestone.","Information","Files and permissions","Preserved","Not applicable","Not applicable"),
         PICKER_FAILED("GV-PICKER","File selection failed","The file operation could not start or complete.","Select a file again after checking permissions.","Error","Files and permissions","Unknown","Unknown","Unknown"),
         PENDING_UNAVAILABLE("GV-PENDING","Pending operation could not be reconciled","A safe local interruption marker could not be saved, read or settled. The previous outcome may be unknown.","Inspect the destination and Diagnostics; restart the app before explicitly retrying.","Error","Diagnostics","Unknown","Unknown","Unknown"),
         INVALID_FILE_MARKER("GV-FILE-MARKER","Invalid file interruption record","The private interruption record is invalid; the previous file operation outcome is unknown. Startup attempts to remove only that record after saving this notice.","Check the website and destination before manually retrying; if blocked, restart and inspect Diagnostics.","Warning","Files and permissions","Unknown","Unknown","Unknown"),
@@ -36,7 +47,13 @@ final class DiagnosticEvent {
     }
     enum Operation { APP_OPEN,NAVIGATION_REQUEST,LOCATION_COMMITTED,PAGE_STARTED,PAGE_SUCCEEDED,PAGE_FAILED,
         POPUP_REQUESTED,POPUP_CLOSED,EXTERNAL_CONFIRMED,PERMISSION_REQUESTED,APP_DESTROYED,
-        FILE_OPERATION_STARTED,FILE_OPERATION_COMPLETED,FILE_CANCELLED,FILE_INTERRUPTED,PROMPT_REQUESTED }
+        FILE_OPERATION_STARTED,FILE_OPERATION_COMPLETED,FILE_CANCELLED,FILE_INTERRUPTED,PROMPT_REQUESTED,
+        APP_START,APP_RESUME,APP_PAUSE,APP_STOP,APP_RECREATED,APP_STATE_SAVED,
+        SESSION_ATTACHED,SESSION_DETACHED,SESSION_CHECKPOINT,SESSION_CLOSED,RECOVERY_REQUESTED,RECOVERY_RESTORE,RECOVERY_HOME,
+        FIRST_COMPOSITE,FIRST_PAINT,PAINT_RESET,CONTENT_CRASHED,CONTENT_KILLED,
+        PERMISSION_ANDROID,PERMISSION_CONTENT,PERMISSION_MEDIA,PERMISSION_CAMERA,PERMISSION_MICROPHONE,PERMISSION_LOCATION,
+        PERMISSION_NOTIFICATIONS,PERMISSION_STORAGE,PERMISSION_AUTOPLAY_AUDIBLE,PERMISSION_AUTOPLAY_INAUDIBLE,
+        PERMISSION_MEDIA_KEYS,PERMISSION_TRACKING,PERMISSION_XR,PERMISSION_LOCAL_NETWORK,PERMISSION_LOCAL_DEVICE,PERMISSION_OTHER }
     enum ExceptionType {
         UNAVAILABLE, SECURITY, IO, FILE_NOT_FOUND, ILLEGAL_STATE, ILLEGAL_ARGUMENT, NULL_POINTER,
         UNSUPPORTED_OPERATION, ACTIVITY_NOT_FOUND, TIMEOUT, SOCKET_TIMEOUT, INTERRUPTED, INTERRUPTED_IO, OUT_OF_MEMORY, GECKO_REQUEST, OTHER;
