@@ -85,33 +85,33 @@ jobs:
           cert="$RUNNER_TEMP/gbc-delivery-cert.pem"
           cat > "$cert" <<'CERT'
           -----BEGIN CERTIFICATE-----
-          MIIEVTCCAr2gAwIBAgIUE5cdQck1uzsSnfQQAJKiWbr/MlkwDQYJKoZIhvcNAQEL
-          BQAwOjE4MDYGA1UEAwwvR1BUIEJyb3dzZXIgQ2xpZW50IHByaXZhdGUgZmVhc2li
-          aWxpdHkgZGVsaXZlcnkwHhcNMjYxMjAyMDIxNDU0WhcNMjYxMjA1MDIxNDU0WjA6
-          MTgwNgYDVQQDDC9HUFQgQnJvd3NlciBDbGllbnQgcHJpdmF0ZSBmZWFzaWJpbGl0
-          eSBkZWxpdmVyeTCCAaIwDQYJKoZIhvcNAQEBBQADggGPADCCAYoCggGBALWzM89p
-          IzaHHmWxRP/gpULm/xb7WTvIGNhFT7ifrFwB6z9JeY7PkJRqQUoPymclIxHtSW83
-          g7WuyOuh4aGS0zbKIrbfhZDKyHRNFZy0iJEuwnt8V1ZcmBpQVdI2WW7qucKjG95i
-          22kRBXpWKybeovWIQ1Cps0yecT79+epdQyCTXvhaznJPypYp1bzz4FGU4LfDxFbV
-          Ct0gWEGjL2feW+z/soYgNG9e1MzSjauy0GGve0ZPp4KgxmwIY1fSbwXTkR9lLrn3
-          xn+3jfiJ7DozHipHSux4JNczkNhctaUJc6ZLsQuYwrmCCP4T387PcK/cj8QubSZa
-          x/hkXK0x/w1wBObkhonJvkGM1gJtC+XG6ZGp9gNP5xRK5Ykk/sJliMAK7sbNlyu6
-          6KWHX1fW/BVygJwL6eaPtDPZgeV0m2iSzkS6ycZp0rGPzvO6v7coa9WwK1lw4cwI
-          zSmd7ER9WVS91GK/bZ0UD6WbzS4/vOJbG9bD3wU4vMmtzBP60HV6ESzfyQIDAQAB
-          o1MwUTAdBgNVHQ4EFgQU78tahc/OidGv7uBxNoUPD1FcgucwHwYDVR0jBBgwFoAU
-          78tahc/OidGv7uBxNoUPD1FcgucwDwYDVR0TAQH/BAUwAwEB/zANBgkqhkiG9w0B
-          AQsFAAOCAYEAPIOQAqymdBISz+DjJXSi2YhL73oF6M9b1N7KTRABr5p3TGzyhdOr
-          zW2seO/nqNMZ4CzpaPrk/ztbAkgJkBjff+ERzpu0ndncO4s2YePHfnbhpvOu/DeU
-          R6/rvw1Sr7k7wGjxooE5mQIsSg5QHADTiqWPFIkzY1qjvlmJGVw6esO1mzuYZsWm
-          C8IOZ9HJk1Rwk1BVbt9aSZ7WGN5Ex4RJcbxRXa1YCk4V379PXU/0QJXjg3qQG+zY
-          gkL4jmF/rjcTuO5V9G8CP1ikV4NZBFtYtabh0zIvEO5tP/WbEjAIgQ66ZNfjt5Cj
-          rkSehQhLHyZXtd8Dls0fB/aQul1Wa5a0oqMMHfGnDl+sog+SQFv63YZ6V1suy0D2
-          2TPj8xyERUzDaEo/JF0APQIg+BuiIMx5yQrFACt17COruDrNT+W2vYQRPE53ND3X
-          0MOdqScbmw5kJ0wEkN71F6Qe6ySuyb6b/XzzhQswE4QBHs2L3tpfV6yZqBG1VatF
-          dTI8cX2oQ7fJ
+          MIIEUzCCArugAwIBAgIUG2/ySCTnicXb0Av+5nJ93dRh668wDQYJKoZIhvcNAQEL
+          BQAwOTE3MDUGA1UEAwwuR1BUIEJyb3dzZXIgQ2xpZW50IHByaXZhdGUgZmVhc2li
+          aWxpdHkgcmVidWlsZDAeFw0yNjEyMDIwMjQ0NDNaFw0yNjEyMDUwMjQ0NDNaMDkx
+          NzA1BgNVBAMMLkdQVCBCcm93c2VyIENsaWVudCBwcml2YXRlIGZlYXNpYmlsaXR5
+          IHJlYnVpbGQwggGiMA0GCSqGSIb3DQEBAQUAA4IBjwAwggGKAoIBgQDqtD7YJ0Z9
+          qDF2GNtfbiHLhm4LE57IMDYnbWi15y2sCsBLEBqTVDZgs9f2bG3TuBDYe+GlL2KL
+          T2+HrTnU4AP4D7BR6ktI1rNwSXq2I9nriSM5Q3qaWaBNACxxGGzEnfbG0064LHsL
+          XL0Eo0oSg6hr3bWJ7oPo+4xhl1kUCZx6dVf2SyjQuDfdN/Y0YeifqJVVMFgwEiMZ
+          Nzg/162byDjtVis+Ayptmlf5Fx/SRkOV6nhqM5+oq0LA1KpfeWtMKXIOq/wLV4gj
+          6Wi/gLw5yeDsGcS6MWzPcQuc/oa1dGF/nNQDYTMmbvHXrt6ottCRCB9ngq7Z1jBx
+          M199JPnDUfbOuabM2Tp9dlAipd7W9xBzJVwfjsKCM3X2q71x4sc8cGDKSzN4aRxA
+          3NOog5YvahGK9E7aPkNEjU4JAEusVsJ4x/AY+RqEQHHOaTIAi8vv4eMtamERBnLZ
+          wRkBOk5kpY2CDL4S79L3hpjzoEhZVnkDV6Xb7wVKR/raFtHMeUYZnKMCAwEAAaNT
+          MFEwHQYDVR0OBBYEFHkzJekIefkcmntZ73pFE5Sp7Mm9MB8GA1UdIwQYMBaAFHkz
+          JekIefkcmntZ73pFE5Sp7Mm9MA8GA1UdEwEB/wQFMAMBAf8wDQYJKoZIhvcNAQEL
+          BQADggGBAKs8AnwfT7EGtzcf9eGiGT/UqaNhBSlOiEKXXfCbzmsCdOCSjoEXP1ff
+          tA4B7N8h8yiQOZE+wOpihVJkmF/uNv1zaC625Ywgp1xbNhA8Y93RQIg286snvvwY
+          3j5P/qErTE6mY+u3W8uobywZjgrVbF9qtW5Dclsw0SBBkPcIZtV6L+v2yrk8Wdyo
+          PzJrUwSLCE1Rh8aELNh3G9vdBPxm4lR7owwhAISRdgxAprxXSzJqgtjEKo1kJ5A+
+          eJ5MM+zx/i3wV42enam7EmUAbQ4Z5GS9+zSBPbxYVYEsUOdHFJ9qBDd51M4VN3tj
+          wonmvNZJQEC2ATAaHSFiRzFbZtATnJ4ALl41mu1rctN51mS9XyPG3KO94eOdNVbF
+          kbj9IFFid9wqoVz63k1CCz3NgEcl2wR3verM60g/Q6cBM/6rdBFlgC7U9nJf+KQZ
+          1ZVx27aHa9+cY8sXoqJHkND5UF9A2Ud0UTPlkbuf/lFSvDC6tRhff7HFuj0bGl0F
+          +O0tkP26Rg==
           -----END CERTIFICATE-----
           CERT
-          test "$(openssl x509 -in "$cert" -noout -fingerprint -sha256 | cut -d= -f2 | tr -d :)" = 8E16C69822114261150EFA2B799C2869FD5A9077CE23C589B8AF1EACB188F9ED
+          test "$(openssl x509 -in "$cert" -noout -fingerprint -sha256 | cut -d= -f2 | tr -d :)" = 3417CBB4DDD6BEF76A4FC9B7B621C4B44BDD5CC45E7E779AAE52239AE1B2E359
           sdk="$ANDROID_HOME/build-tools/36.0.0"
           mapfile -t all < <(find "$src/app/build/outputs/apk" -type f -name '*.apk' | sort)
           test "${#all[@]}" = 2
