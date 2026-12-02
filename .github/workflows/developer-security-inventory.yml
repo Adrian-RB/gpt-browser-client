@@ -1,0 +1,167 @@
+name: Developer Guava security inventory (manual only)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inventory:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Prepare verified Gradle and exact existing manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/gbc-security-evidence" "$RUNNER_TEMP/security-project/gradle"
+          evidence="$RUNNER_TEMP/gbc-security-evidence"
+          git init --quiet "$RUNNER_TEMP/security-source"
+          git -C "$RUNNER_TEMP/security-source" remote add origin https://github.com/Adrian-RB/gpt-browser-client.git
+          git -C "$RUNNER_TEMP/security-source" -c protocol.file.allow=never fetch --depth=1 origin 7476f5e2b098ceddd89bb17eb62aa7eeb601d5ac
+          test "$(git -C "$RUNNER_TEMP/security-source" rev-parse FETCH_HEAD)" = 7476f5e2b098ceddd89bb17eb62aa7eeb601d5ac
+          git -C "$RUNNER_TEMP/security-source" show FETCH_HEAD:gradle/verification-metadata.xml > "$evidence/base.xml"
+          echo "154da71a9a457a630499ffe17b385ca2d5e3ab832a1a0fa68f9aadb205a7882e  $evidence/base.xml" | sha256sum --check
+          cp "$evidence/base.xml" "$RUNNER_TEMP/security-project/gradle/verification-metadata.xml"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 2 --max-time 180 https://services.gradle.org/distributions/gradle-9.6.0-bin.zip -o "$RUNNER_TEMP/gradle.zip"
+          echo "bbaeb2fef8710818cf0e261201dab964c572f92b942812df0c3620d62a529a01  $RUNNER_TEMP/gradle.zip" | sha256sum --check
+          unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
+      - name: Inventory candidate runtime with the minimum patched Android Guava
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/security-project"
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export GRADLE_USER_HOME="$RUNNER_TEMP/security-gradle-home"
+          cat > settings.gradle <<'EOF'
+          rootProject.name = 'gbc-security-inventory'
+          EOF
+          cat > build.gradle <<'EOF'
+          plugins { id 'java-base' }
+          repositories {
+              google()
+              mavenCentral()
+              exclusiveContent {
+                  forRepository { maven { url = uri('https://maven.mozilla.org/maven2/') } }
+                  filter { includeGroup('org.mozilla.geckoview') }
+              }
+          }
+          def roots = [
+              arm64Runtime: 'org.mozilla.geckoview:geckoview-arm64-v8a:161.0.20261118180411',
+              x64Runtime: 'org.mozilla.geckoview:geckoview-x86_64:161.0.20261118180411'
+          ]
+          roots.each { name, coordinate ->
+              def conf = configurations.create(name)
+              conf.canBeConsumed = false
+              conf.canBeResolved = true
+              conf.attributes.attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage, Usage.JAVA_RUNTIME))
+              conf.attributes.attribute(org.gradle.api.attributes.java.TargetJvmEnvironment.TARGET_JVM_ENVIRONMENT_ATTRIBUTE, objects.named(org.gradle.api.attributes.java.TargetJvmEnvironment,'android'))
+              dependencies.add(name,coordinate)
+              dependencies.constraints.add(name,'com.google.guava:guava:33.7.2-android') { version { strictly '33.7.2-android' } }
+          }
+          tasks.register('inventoryArtifacts') {
+              doLast {
+                  roots.keySet().each { name ->
+                      def conf = configurations.getByName(name)
+                      println("CONFIGURATION " + name)
+                      conf.incoming.resolutionResult.allComponents.each { component ->
+                          println("COMPONENT " + component.id.displayName)
+                      }
+                      conf.resolvedConfiguration.resolvedArtifacts.each { artifact ->
+                          println("ARTIFACT " + artifact.moduleVersion.id + " " + artifact.file.name)
+                      }
+                      conf.files.each { f -> println("RESOLVED " + f.name) }
+                  }
+              }
+          }
+          EOF
+          "$RUNNER_TEMP/gradle-9.6.0/bin/gradle" --no-daemon --console=plain --write-verification-metadata sha256 inventoryArtifacts 2>&1 | tee "$RUNNER_TEMP/gbc-security-evidence/resolution.txt"
+          cp gradle/verification-metadata.xml "$RUNNER_TEMP/gbc-security-evidence/verification-metadata.xml"
+      - name: Independently check every new artifact and record exact runtime advisory query
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os,re,hashlib,xml.etree.ElementTree as E, pathlib,urllib.request,urllib.error,urllib.parse,json
+          tmp=pathlib.Path(os.environ['RUNNER_TEMP']); out=tmp/'gbc-security-evidence'
+          ns={'v':'https://schema.gradle.org/dependency-verification'}
+          def entries(path):
+              root=E.parse(path).getroot(); result={}
+              assert root.find('./v:configuration/v:verify-metadata',ns).text=='true'
+              assert not root.findall('.//v:trusted-artifacts',ns)
+              for c in root.findall('./v:components/v:component',ns):
+                  for a in c.findall('v:artifact',ns):
+                      key=(c.attrib['group'],c.attrib['name'],c.attrib['version'],a.attrib['name'])
+                      assert all(re.fullmatch(r'[A-Za-z0-9_.+-]+',x) and '..' not in x for x in key)
+                      hs=a.findall('v:sha256',ns)
+                      assert len(hs)==1 and len(a)==1 and key not in result
+                      result[key]=hs[0].attrib['value']
+              return result
+          old=entries(out/'base.xml'); new=entries(out/'verification-metadata.xml')
+          assert len(old)==432 and all(new.get(k)==v for k,v in old.items())
+          delta={k:v for k,v in new.items() if k not in old}
+          assert 0<len(delta)<=60
+          allowed={'repo.maven.apache.org','dl.google.com','maven.mozilla.org'}
+          class Redirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,req,fp,code,msg,headers,newurl):
+                  p=urllib.parse.urlsplit(newurl)
+                  if p.scheme!='https' or p.hostname not in allowed: raise RuntimeError('Unexpected repository redirect')
+                  return super().redirect_request(req,fp,code,msg,headers,newurl)
+          opener=urllib.request.build_opener(Redirect())
+          for (g,n,v,name),expected in sorted(delta.items()):
+              repos=['https://repo.maven.apache.org/maven2/','https://dl.google.com/dl/android/maven2/']
+              if g=='org.mozilla.geckoview': repos=['https://maven.mozilla.org/maven2/']
+              found=False
+              for base in repos:
+                  url=base+g.replace('.','/')+'/'+n+'/'+v+'/'+name
+                  try:
+                      with opener.open(url+'.sha256',timeout=25) as response: side=response.read(8192)
+                  except urllib.error.HTTPError as e:
+                      if e.code not in (404,410): raise
+                      side=None
+                  if side is not None:
+                      m=re.fullmatch(rb'\s*([a-fA-F0-9]{64})(?:\s+[^\r\n]+)?\s*',side)
+                      assert m and m.group(1).decode().lower()==expected, 'Publisher mismatch '+url
+                      print('PUBLISHER_SHA256',url,expected);found=True;break
+                  try:
+                      with opener.open(url,timeout=40) as response:
+                          digest=hashlib.sha256(); size=0
+                          while True:
+                              chunk=response.read(1024*1024)
+                              if not chunk: break
+                              size+=len(chunk);assert size<=128*1024*1024
+                              digest.update(chunk)
+                  except urllib.error.HTTPError as e:
+                      if e.code in (404,410): continue
+                      raise
+                  assert digest.hexdigest()==expected, 'Canonical bytes mismatch '+url
+                  print('FRESH_HTTPS_SHA256',url,expected);found=True;break
+              assert found,'Missing exact artifact '+str((g,n,v,name))
+          print('PRESERVED',len(old),'NEW',len(delta),'TOTAL',len(new))
+          coords=set(); cfg=''; chosen={}
+          for line in (out/'resolution.txt').read_text().splitlines():
+              if line.startswith('CONFIGURATION '): cfg=line.split()[1]
+              elif line.startswith('ARTIFACT '):
+                  _,coordinate,name=line.split();g,n,v=coordinate.split(':')
+                  coords.add((g,n,v))
+                  if g=='com.google.guava' and n=='guava': chosen.setdefault(cfg,set()).add(v)
+          assert chosen=={'arm64Runtime':{'33.7.2-android'},'x64Runtime':{'33.7.2-android'}},chosen
+          coords=sorted(coords)
+          req=urllib.request.Request('https://api.osv.dev/v1/querybatch',data=json.dumps({'queries':[{'package':{'ecosystem':'Maven','name':g+':'+n},'version':v} for g,n,v in coords]}).encode(),headers={'Content-Type':'application/json'},method='POST')
+          with urllib.request.urlopen(req,timeout=60) as response: result=json.load(response)
+          assert len(result['results'])==len(coords)
+          rows=[{'coordinate':':'.join(c),'result':r} for c,r in zip(coords,result['results'])]
+          (out/'osv-runtime-query.json').write_text(json.dumps(rows,indent=2))
+          for x in rows:
+              if x['result'].get('vulns'): print('ADVISORY',x['coordinate'],json.dumps(x['result']['vulns']))
+          print('OSV RESULTS',len(rows),'HITS',sum(bool(x['result'].get('vulns')) for x in rows))
+          PY
+          sha256sum "$RUNNER_TEMP/gbc-security-evidence/verification-metadata.xml"
+          base64 -w 120 "$RUNNER_TEMP/gbc-security-evidence/verification-metadata.xml" | sed 's/^/VERIFIED_METADATA: /'
+          echo "Inventory only. No Android plugin, candidate compile, APK or emulator executed."
+      - name: Preserve security inventory evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: guava-security-inventory
+          path: ${{ runner.temp }}/gbc-security-evidence/
+          if-no-files-found: error
+          retention-days: 14
