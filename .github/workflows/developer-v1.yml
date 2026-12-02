@@ -9,8 +9,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
-      CANDIDATE_SHA: 75d4b5b4ad8aa97d5eed20dbb3ae215c7aa371fe
-      CANDIDATE_TREE: d19aa0254a233a8203c76fdf5e9b15faadfc0430
+      CANDIDATE_SHA: 7476f5e2b098ceddd89bb17eb62aa7eeb601d5ac
+      CANDIDATE_TREE: dc09cac8ac68b5890a279a3e100205067cf82fc9
     steps:
       - name: Retrieve fixed reviewed plan and verified dependency metadata
         shell: bash
@@ -21,15 +21,15 @@ jobs:
           mkdir -p "$RUNNER_TEMP/gbc-v1-evidence"
           curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 2 --max-time 120 \
             -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
-            https://api.github.com/repos/Adrian-RB/gpt-browser-client/actions/artifacts/15554709051/zip \
+            https://api.github.com/repos/Adrian-RB/gpt-browser-client/actions/artifacts/15556967635/zip \
             -o "$RUNNER_TEMP/gbc-plan.zip"
-          echo "0dccda8d1484b3265e79cb5f0545c30cb3334aef619c3774afe66cce3590fd32  $RUNNER_TEMP/gbc-plan.zip" | sha256sum --check
+          echo "85c7c54d20b87010e32e5541a2046321e34d66bffb4e6a36009a0ddea6da41b9  $RUNNER_TEMP/gbc-plan.zip" | sha256sum --check
           for file in verification-metadata.xml ordered-tasks.txt flags.txt identity.txt java.txt sdk.txt environment.txt; do
             unzip -p "$RUNNER_TEMP/gbc-plan.zip" "$file" > "$RUNNER_TEMP/gbc-v1-evidence/reviewed-$file"
           done
           echo "154da71a9a457a630499ffe17b385ca2d5e3ab832a1a0fa68f9aadb205a7882e  $RUNNER_TEMP/gbc-v1-evidence/reviewed-verification-metadata.xml" | sha256sum --check
           echo "5d8f2e380d6f5ebb530dd1bde4675d4c436a622ce59677c7542ed2385f308f81  $RUNNER_TEMP/gbc-v1-evidence/reviewed-ordered-tasks.txt" | sha256sum --check
-          echo "24f398cf3af1e8fc52f00e4b1ff982beedb9765dcd4ff8dd32d7ecd9a7cedfe9  $RUNNER_TEMP/gbc-v1-evidence/reviewed-flags.txt" | sha256sum --check
+          echo "f5ea6016200396b42ab4782cccc151fc827acdfd8b2201423e3dafea2e94d930  $RUNNER_TEMP/gbc-v1-evidence/reviewed-flags.txt" | sha256sum --check
       - name: Prepare exact checkout and toolchain
         shell: bash
         run: |
@@ -104,6 +104,100 @@ jobs:
               exit 1
             fi
           fi
+      - name: Inspect verified runtime notice evidence and query public advisories
+        if: success()
+        continue-on-error: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/gbc-v1-evidence"
+          mkdir -p "$evidence/license-evidence"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 120 \
+            -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            https://api.github.com/repos/Adrian-RB/gpt-browser-client/actions/artifacts/15526787580/zip -o "$RUNNER_TEMP/runtime-inventory.zip"
+          echo "aa2fc42c76cbbecfd51182aed79489d2dc31cbe8ffe8fd95d6dd23e597f87b7e  $RUNNER_TEMP/runtime-inventory.zip" | sha256sum --check
+          unset GH_TOKEN
+          python3 - <<'PY'
+          import os, re, json, zipfile, io, pathlib, hashlib, xml.etree.ElementTree as ET, urllib.request
+          tmp=pathlib.Path(os.environ['RUNNER_TEMP'])
+          out=tmp/'gbc-v1-evidence'/'license-evidence'
+          cache=tmp/'gbc-plan-gradle-home'/'caches'/'modules-2'/'files-2.1'
+          ns={'v':'https://schema.gradle.org/dependency-verification'}
+          metadata=ET.parse(tmp/'gbc-v1-evidence'/'reviewed-verification-metadata.xml').getroot()
+          hashes={}
+          for c in metadata.findall('./v:components/v:component',ns):
+              for a in c.findall('v:artifact',ns):
+                  hashes[(c.attrib['group'],c.attrib['name'],c.attrib['version'],a.attrib['name'])]=a.find('v:sha256',ns).attrib['value']
+          with zipfile.ZipFile(tmp/'runtime-inventory.zip') as z:
+              lines=z.read('resolution.txt').decode().splitlines()
+          entries=set()
+          current=''
+          for l in lines:
+              if l.startswith('CONFIGURATION '): current=l.split()[1]
+              elif current in ('arm64Runtime','x64Runtime') and l.startswith('ARTIFACT '):
+                  _,coordinate,name=l.split()
+                  g,n,v=coordinate.split(':')
+                  if not all(re.fullmatch(r'[A-Za-z0-9_.+-]+',x) and '..' not in x for x in (g,n,v,name)): raise RuntimeError('Unexpected inventory identifier')
+                  entries.add((g,n,v,name))
+          assert entries
+          def find(g,n,v,name):
+              expected=hashes.get((g,n,v,name))
+              if expected is None: return None
+              paths=[p for p in (cache/g/n/v).glob('*/'+name) if p.is_file()]
+              for p in paths:
+                  with p.open('rb') as f:
+                      h=hashlib.file_digest(f,'sha256').hexdigest()
+                  if h==expected: return p
+              return None
+          def collect(z,outer,notices,depth=0):
+              for member in z.infolist():
+                  name=member.filename
+                  leaf=name.rsplit('/',1)[-1].lower()
+                  is_notice=bool(re.search(r'(^|[_.-])(license|licence|notice|copying|copyright)([_.-]|$)',leaf))
+                  if is_notice and not member.is_dir() and member.file_size<=2097152:
+                      data=z.read(member)
+                      digest=hashlib.sha256(data).hexdigest()
+                      (out/(digest+'.notice')).write_bytes(data)
+                      notices.append({'entry':outer+'!'+name,'sha256':digest,'bytes':len(data)})
+                  if depth==0 and (leaf=='omni.ja' or leaf.endswith('.jar')) and member.file_size<=134217728:
+                      try:
+                          with zipfile.ZipFile(io.BytesIO(z.read(member))) as inner: collect(inner,outer+'!'+name,notices,1)
+                      except zipfile.BadZipFile: notices.append({'entry':outer+'!'+name,'inspection':'not a readable ZIP'})
+          evidence=[]
+          for g,n,v,name in sorted(entries):
+              item={'coordinate':g+':'+n+':'+v,'artifact':name,'notices':[],'pom_licenses':[]}
+              p=find(g,n,v,name)
+              pom=find(g,n,v,n+'-'+v+'.pom')
+              if pom is not None:
+                  root=ET.parse(pom).getroot()
+                  for license in root.findall('./{*}licenses/{*}license'):
+                      item['pom_licenses'].append({'name':license.findtext('{*}name'),'url':license.findtext('{*}url')})
+              item['verified_artifact_available']=p is not None
+              item['verified_pom_available']=pom is not None
+              if p is not None:
+                  try:
+                      with zipfile.ZipFile(p) as z: collect(z,name,item['notices'])
+                  except zipfile.BadZipFile: item['inspection_error']='not a readable ZIP'
+              evidence.append(item)
+          (out/'runtime-notices.json').write_text(json.dumps(evidence,indent=2))
+          coords=sorted(set((g,n,v) for g,n,v,_ in entries))
+          print('RUNTIME INVENTORY:',len(entries),'artifact entries;',len(coords),'coordinates')
+          print('VERIFIED CACHED ARTIFACTS:',sum(x['verified_artifact_available'] for x in evidence))
+          for x in evidence:
+              print('NOTICE',x['coordinate'],x['artifact'],'verified='+str(x['verified_artifact_available']),'entries='+str(len(x['notices'])),'POM licenses='+str(x['pom_licenses']))
+          # Public Maven coordinates only. No app data, credentials, project source or user identifiers.
+          queries={'queries':[{'package':{'ecosystem':'Maven','name':g+':'+n},'version':v} for g,n,v in coords]}
+          request=urllib.request.Request('https://api.osv.dev/v1/querybatch',data=json.dumps(queries).encode(),headers={'Content-Type':'application/json'},method='POST')
+          with urllib.request.urlopen(request,timeout=60) as res: result=json.load(res)
+          assert len(result.get('results',[]))==len(coords)
+          combined=[{'coordinate':':'.join(c),'result':v} for c,v in zip(coords,result['results'])]
+          (out/'osv-runtime-query.json').write_text(json.dumps(combined,indent=2))
+          for row in combined:
+              if row['result'].get('vulns'): print('ADVISORY',row['coordinate'],json.dumps(row['result']['vulns']))
+          print('OSV batch returned',len(combined),'results; applicability review still required. No security or licensing acceptance inferred.')
+          PY
       - name: Preserve V1 evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
