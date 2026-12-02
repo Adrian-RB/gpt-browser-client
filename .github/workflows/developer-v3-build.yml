@@ -34,7 +34,7 @@ jobs:
             https://services.gradle.org/distributions/gradle-9.6.0-bin.zip -o "$RUNNER_TEMP/gradle.zip"
           echo "bbaeb2fef8710818cf0e261201dab964c572f92b942812df0c3620d62a529a01  $RUNNER_TEMP/gradle.zip" | sha256sum --check
           unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
-          test "$ImageVersion" = 20261122.23.1 # Exact successful inspected plan image
+          case "$ImageVersion" in 20261122.23.1|20261129.29.1) ;; *) echo "Unreviewed runner image: $ImageVersion"; exit 1;; esac
           test -f "$ANDROID_HOME/platforms/android-37.2/android.jar"
           test -d "$ANDROID_HOME/build-tools/36.0.0"
           "$JAVA_HOME_17_X64/bin/java" -version 2>&1 | tee "$evidence/java.txt"
@@ -48,7 +48,11 @@ jobs:
           } | tee "$evidence/environment.txt"
           grep -Fx 'openjdk version "17.0.21.1" 2026-11-17' "$evidence/java.txt"
           grep -Fx 'OpenJDK Runtime Environment Temurin-17.0.21.1+2 (build 17.0.21.1+2)' "$evidence/java.txt"
-          echo "4750a664710f2f8d083e4bc2a2d34d3f76208b77d03a3d5df326bcf0dbfff484  $evidence/environment.txt" | sha256sum --check
+          case "$ImageVersion" in
+            20261122.23.1) expected=4750a664710f2f8d083e4bc2a2d34d3f76208b77d03a3d5df326bcf0dbfff484;;
+            20261129.29.1) expected=80ce9f27502ed25781cb94956ecbdc3803d5b5149271cdfef1d4cc12a9243581;;
+          esac
+          echo "$expected  $evidence/environment.txt" | sha256sum --check
           echo "290c788b0ef53c7787706a0dcb153bbe1b7dcfb72f2590b779c9c59fa5d424ea  $evidence/java.txt" | sha256sum --check
           echo "aff64aedf5df75e73feb8d73f50e71445d93801518d1f39be5e005b21f878372  $evidence/sdk.txt" | sha256sum --check
           printf 'Candidate=%s\nTree=%s\nWorkflow=%s\nImage=%s\n' "$CANDIDATE_SHA" "$CANDIDATE_TREE" "$GITHUB_SHA" "$ImageVersion" > "$evidence/identity.txt"
