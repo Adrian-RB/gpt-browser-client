@@ -1,0 +1,196 @@
+name: Developer general browsing diagnosis V1 only
+on:
+  push:
+    branches:
+      - chat/v0.0.1-general-browsing-test-ci
+    paths:
+      - '.github/build-requests/general-browsing-v1-7b640006ec6d04dcda696fadc7b4dafa442cb5e2.txt'
+permissions:
+  contents: read
+concurrency:
+  group: gbc-general-browsing-v1-7b64000
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: github.repository == 'Adrian-RB/gpt-browser-client' && github.ref == 'refs/heads/chat/v0.0.1-general-browsing-test-ci' && github.actor_id == '103681480' && github.run_attempt == 1 && github.event_name == 'push' && github.event.sender.id == 103681480 && github.event.deleted == false && github.event.created == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      CANDIDATE_SHA: 7b640006ec6d04dcda696fadc7b4dafa442cb5e2
+      CANDIDATE_TREE: c7eedc8fa0eaea12f346ca7b593c8971a4e88721
+    steps:
+      - name: Validate one-time owner-authorized V1 request
+        if: github.event_name == 'push'
+        shell: bash
+        env:
+          REQUEST_PARENT: ${{ github.event.before }}
+          REQUEST_HEAD: ${{ github.event.after }}
+        run: |
+          set -euo pipefail
+          test "$REQUEST_HEAD" = "$GITHUB_SHA"
+          [[ "$REQUEST_PARENT" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$REQUEST_HEAD" =~ ^[0-9a-f]{40}$ ]]
+          request='.github/build-requests/general-browsing-v1-7b640006ec6d04dcda696fadc7b4dafa442cb5e2.txt'
+          check="$RUNNER_TEMP/gbc-request-check"
+          git init --quiet "$check"
+          git -C "$check" remote add origin https://github.com/Adrian-RB/gpt-browser-client.git
+          git -C "$check" -c protocol.file.allow=never fetch --depth=2 origin "$REQUEST_HEAD"
+          test "$(git -C "$check" rev-parse FETCH_HEAD)" = "$REQUEST_HEAD"
+          test "$(git -C "$check" rev-parse FETCH_HEAD^)" = "$REQUEST_PARENT"
+          test "$(git -C "$check" diff --name-status "$REQUEST_PARENT" "$REQUEST_HEAD")" = "$(printf 'A\t%s' "$request")"
+          git -C "$check" show "$REQUEST_HEAD:$request" > "$RUNNER_TEMP/gbc-request.txt"
+          printf 'operation=general-browsing-v1\ncandidate=%s\nauthorization=issue-3-general-browsing-v1-20261203\nworkflow-parent=%s\n' "$CANDIDATE_SHA" "$REQUEST_PARENT" > "$RUNNER_TEMP/gbc-expected-request.txt"
+          cmp "$RUNNER_TEMP/gbc-request.txt" "$RUNNER_TEMP/gbc-expected-request.txt"
+          echo "Authorized one-time exact candidate V1 request validated."
+      - name: Prepare exact reviewed source, committed verification metadata and toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/gbc-auth-exec-evidence"
+          mkdir -p "$evidence"
+          git init --quiet "$RUNNER_TEMP/gbc-auth-exec-source"
+          git -C "$RUNNER_TEMP/gbc-auth-exec-source" remote add origin https://github.com/Adrian-RB/gpt-browser-client.git
+          git -C "$RUNNER_TEMP/gbc-auth-exec-source" -c protocol.file.allow=never fetch --depth=1 origin "$CANDIDATE_SHA"
+          git -C "$RUNNER_TEMP/gbc-auth-exec-source" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/gbc-auth-exec-source" rev-parse HEAD)" = "$CANDIDATE_SHA"
+          test "$(git -C "$RUNNER_TEMP/gbc-auth-exec-source" rev-parse HEAD^{tree})" = "$CANDIDATE_TREE"
+          for binding in app/build.gradle:a1b92cb4b3bb92035aae9cc6c95799aff502fca8 build.gradle:5a574e008903674d9ff506a2cc685f3b5a5e08a7 settings.gradle:d9786e448e7fe74d985436ce188b0a241c418a43 gradle.properties:3c5e11311bd5f328c2ef0eef1cf06eda2eaf7eae; do
+            test "$(git -C "$RUNNER_TEMP/gbc-auth-exec-source" rev-parse "HEAD:${binding%%:*}")" = "${binding#*:}"
+          done
+          test -z "$(git -C "$RUNNER_TEMP/gbc-auth-exec-source" status --porcelain)"
+          cp "$RUNNER_TEMP/gbc-auth-exec-source/gradle/verification-metadata.xml" "$evidence/verification-metadata.xml"
+          echo "fb0bf4bcfaef99b726b44b2e1919b9a642317c76f5dd0d00dc139f48c4f4a36b  $evidence/verification-metadata.xml" | sha256sum --check
+          echo "Committed 440-artifact inventory matches verified evidence from run 46783436635"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 2 --max-time 180 \
+            https://services.gradle.org/distributions/gradle-9.6.0-bin.zip -o "$RUNNER_TEMP/gradle.zip"
+          echo "bbaeb2fef8710818cf0e261201dab964c572f92b942812df0c3620d62a529a01  $RUNNER_TEMP/gradle.zip" | sha256sum --check
+          unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
+          case "$ImageVersion" in 20261122.23.1|20261129.29.1) ;; *) echo "Unreviewed runner image: $ImageVersion"; exit 1;; esac
+          test -f "$ANDROID_HOME/platforms/android-37.2/android.jar"
+          test -d "$ANDROID_HOME/build-tools/36.0.0"
+          "$JAVA_HOME_17_X64/bin/java" -version 2>&1 | tee "$evidence/java.txt"
+          cat "$ANDROID_HOME/platforms/android-37.2/source.properties" > "$evidence/sdk.txt"
+          {
+            echo "Image=$ImageVersion"
+            echo "OS=$(. /etc/os-release; echo "$PRETTY_NAME")"
+            echo "Architecture=$RUNNER_ARCH"
+            echo "AndroidJar=$(sha256sum "$ANDROID_HOME/platforms/android-37.2/android.jar" | cut -d' ' -f1)"
+            echo "BuildTools=$(sha256sum "$ANDROID_HOME/build-tools/36.0.0/source.properties" | cut -d' ' -f1)"
+          } | tee "$evidence/environment.txt"
+          grep -Fx 'openjdk version "17.0.21.1" 2026-11-17' "$evidence/java.txt"
+          grep -Fx 'OpenJDK Runtime Environment Temurin-17.0.21.1+2 (build 17.0.21.1+2)' "$evidence/java.txt"
+          case "$ImageVersion" in
+            20261122.23.1) expected=4750a664710f2f8d083e4bc2a2d34d3f76208b77d03a3d5df326bcf0dbfff484;;
+            20261129.29.1) expected=80ce9f27502ed25781cb94956ecbdc3803d5b5149271cdfef1d4cc12a9243581;;
+          esac
+          echo "$expected  $evidence/environment.txt" | sha256sum --check
+          echo "290c788b0ef53c7787706a0dcb153bbe1b7dcfb72f2590b779c9c59fa5d424ea  $evidence/java.txt" | sha256sum --check
+          echo "aff64aedf5df75e73feb8d73f50e71445d93801518d1f39be5e005b21f878372  $evidence/sdk.txt" | sha256sum --check
+          printf 'Candidate=%s\nTree=%s\nWorkflow=%s\nImage=%s\n' "$CANDIDATE_SHA" "$CANDIDATE_TREE" "$GITHUB_SHA" "$ImageVersion" > "$evidence/identity.txt"
+      - name: Guard unchanged reviewed V1 task graph and exact candidate flags
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/gbc-auth-exec-source"
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export GRADLE_USER_HOME="$RUNNER_TEMP/gbc-auth-exec-gradle-home"
+          evidence="$RUNNER_TEMP/gbc-auth-exec-evidence"
+          verify=(:app:compileArm64DebugJavaWithJavac :app:testArm64DebugUnitTest :app:lintArm64Debug :app:compileX64DebugJavaWithJavac :app:testX64DebugUnitTest :app:lintX64Debug)
+          run_plan() {
+            local label="$1" count="$2" graph="$3" flags="$4"; shift 4
+            mkdir -p "$evidence/$label"
+            printf '%s\n' "--no-daemon --console=plain --dependency-verification strict -PsourceRevision=$CANDIDATE_SHA" > "$evidence/$label/flags.txt"
+            printf '%s\n' "$@" >> "$evidence/$label/flags.txt"
+            "$RUNNER_TEMP/gradle-9.6.0/bin/gradle" --no-daemon --console=plain --dependency-verification strict \
+              -PsourceRevision="$CANDIDATE_SHA" --dry-run "$@" 2>&1 | tee "$evidence/$label/task-plan.log"
+            sed -nE 's/^(:[^ ]+) SKIPPED$/\1/p' "$evidence/$label/task-plan.log" > "$evidence/$label/ordered-tasks.txt"
+            test "$(wc -l < "$evidence/$label/ordered-tasks.txt")" = "$count"
+            echo "$graph  $evidence/$label/ordered-tasks.txt" | sha256sum --check
+            echo "$flags  $evidence/$label/flags.txt" | sha256sum --check
+            cat "$evidence/$label/ordered-tasks.txt"
+            test -z "$(find . -type f -name '*.apk' -print -quit)"
+          }
+          run_plan verify 78 5d8f2e380d6f5ebb530dd1bde4675d4c436a622ce59677c7542ed2385f308f81 72530fb29020080b62de4123a5fc5b33b4f2e2fdff1ab8e4ea2f392a63dce6bd "${verify[@]}"
+          echo 'Exact reviewed V1 graph, flags, environment and source matched; no APK output.'
+      - name: Verify bundled reading adapter syntax and synthetic geometry
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/gbc-auth-exec-source"
+          evidence="$RUNNER_TEMP/gbc-auth-exec-evidence"
+          node --version | tee "$evidence/node-version.txt"
+          node --check app/src/main/assets/reading/geometry.js
+          node --check app/src/main/assets/reading/reading.js
+          node --test app/src/test/js/reading-geometry.test.js 2>&1 | tee "$evidence/reading-geometry.log"
+          grep -Fx '# tests 3' "$evidence/reading-geometry.log"
+          grep -Fx '# pass 3' "$evidence/reading-geometry.log"
+          grep -Fx '# fail 0' "$evidence/reading-geometry.log"
+      - name: Execute V1 compile, unit tests and lint on both ABI variants
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/gbc-auth-exec-source"
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export GRADLE_USER_HOME="$RUNNER_TEMP/gbc-auth-exec-gradle-home"
+          evidence="$RUNNER_TEMP/gbc-auth-exec-evidence"
+          "$RUNNER_TEMP/gradle-9.6.0/bin/gradle" --no-daemon --console=plain --dependency-verification strict \
+            -PsourceRevision="$CANDIDATE_SHA" :app:compileArm64DebugJavaWithJavac :app:testArm64DebugUnitTest :app:lintArm64Debug \
+            :app:compileX64DebugJavaWithJavac :app:testX64DebugUnitTest :app:lintX64Debug 2>&1 | tee "$evidence/v1.log"
+      - name: Capture available test and lint reports even on failure
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          source="$RUNNER_TEMP/gbc-auth-exec-source"
+          evidence="$RUNNER_TEMP/gbc-auth-exec-evidence"
+          mkdir -p "$evidence"
+          if test -d "$source/app/build/test-results"; then cp -a "$source/app/build/test-results" "$evidence/"; fi
+          if test -d "$source/app/build/reports"; then cp -a "$source/app/build/reports" "$evidence/"; fi
+          if test -d "$source/app/build/intermediates"; then
+            while IFS= read -r -d '' report; do
+              destination="$evidence/intermediate-lint/${report#"$source/app/build/intermediates/"}"
+              mkdir -p "$(dirname "$destination")"
+              cp "$report" "$destination"
+              if [[ "$report" == *.txt ]]; then cat "$report"; fi
+            done < <(find "$source/app/build/intermediates" -type f -name 'lint-results-*.txt' -print0)
+          fi
+      - name: Verify exact test and lint results; prohibit APK output
+        shell: bash
+        run: |
+          set -euo pipefail
+          source="$RUNNER_TEMP/gbc-auth-exec-source"
+          evidence="$RUNNER_TEMP/gbc-auth-exec-evidence"
+          test -d "$source"
+          test -z "$(find "$source" -type f -name '*.apk' -print -quit)"
+          if test -d "$source/app/build/test-results"; then cp -a "$source/app/build/test-results" "$evidence/"; fi
+          if test -d "$source/app/build/reports"; then cp -a "$source/app/build/reports" "$evidence/"; fi
+          python3 - <<'PY'
+          import pathlib, os, xml.etree.ElementTree as E, json
+          root=pathlib.Path(os.environ['RUNNER_TEMP'])/'gbc-auth-exec-evidence'
+          rows=[]
+          for variant in ('Arm64Debug','X64Debug'):
+              files=list((root/'test-results'/('test'+variant+'UnitTest')).glob('TEST-*.xml'))
+              assert files, 'Missing unit results '+variant
+              suites=[E.parse(p).getroot() for p in files]
+              totals={k:sum(int(s.attrib.get(k,'0')) for s in suites) for k in ('tests','failures','errors','skipped')}
+              assert totals=={'tests':61,'failures':0,'errors':0,'skipped':0}, totals
+              lint=root/'reports'/('lint-results-'+variant[0].lower()+variant[1:]+'.xml')
+              if not lint.exists():
+                  candidates=[p for p in (root/'reports').rglob('lint-results-*.xml') if p.stem.lower().replace('-','')=='lintresults'+variant.lower()]
+                  assert len(candidates)==1, 'Missing lint '+variant
+                  lint=candidates[0]
+              issues=E.parse(lint).getroot().findall('issue')
+              assert not issues, 'Unexpected lint issues '+variant
+              row={'variant':variant,**totals,'lint_issues':len(issues)}
+              rows.append(row);print('V1_RESULT',json.dumps(row))
+          (root/'summary.json').write_text(json.dumps(rows,indent=2))
+          print('No APK output. Runtime acceptance NOT RUN.')
+          PY
+      - name: Preserve exact V1 evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: general-browsing-v1-evidence
+          path: ${{ runner.temp }}/gbc-auth-exec-evidence/
+          if-no-files-found: error
+          retention-days: 14
